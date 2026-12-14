@@ -36,6 +36,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.data.GameZone
+import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaRepository
 import com.example.data.PlayerProgress
@@ -192,6 +193,7 @@ fun DuniaPandaApp(currentUserId: String) {
             is UiState.Success -> {
                 val progress: PlayerProgress = state.data
                 val equipped = PandaAccessory.fromId(progress.equippedAccessory)
+                val outfitColor = OutfitColor.fromId(progress.outfitColor)
                 val recentRecords = (recordsState as? UiState.Success)?.data ?: emptyList()
 
                 NavHost(
@@ -252,6 +254,7 @@ fun DuniaPandaApp(currentUserId: String) {
                     composable(ROUTE_OBBY) {
                         ObbyParkourGameScreen(
                             equippedAccessory = equipped,
+                            outfitColor = outfitColor,
                             hapticsEnabled = progress.hapticsEnabled,
                             onGameCompleted = { zone, title, stars, sticker ->
                                 viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
@@ -263,6 +266,7 @@ fun DuniaPandaApp(currentUserId: String) {
                     composable(ROUTE_TYCOON) {
                         TycoonFactoryGameScreen(
                             equippedAccessory = equipped,
+                            outfitColor = outfitColor,
                             hapticsEnabled = progress.hapticsEnabled,
                             onGameCompleted = { zone, title, stars, sticker ->
                                 viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
@@ -274,6 +278,7 @@ fun DuniaPandaApp(currentUserId: String) {
                     composable(ROUTE_DISASTER) {
                         DisasterSurvivalGameScreen(
                             equippedAccessory = equipped,
+                            outfitColor = outfitColor,
                             hapticsEnabled = progress.hapticsEnabled,
                             onGameCompleted = { zone, title, stars, sticker ->
                                 viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
@@ -285,6 +290,7 @@ fun DuniaPandaApp(currentUserId: String) {
                     composable(ROUTE_PETS) {
                         PetSimulatorGameScreen(
                             equippedAccessory = equipped,
+                            outfitColor = outfitColor,
                             hapticsEnabled = progress.hapticsEnabled,
                             onGameCompleted = { zone, title, stars, sticker ->
                                 viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
@@ -296,6 +302,7 @@ fun DuniaPandaApp(currentUserId: String) {
                     composable(ROUTE_RACING) {
                         TurboKartGameScreen(
                             equippedAccessory = equipped,
+                            outfitColor = outfitColor,
                             hapticsEnabled = progress.hapticsEnabled,
                             onGameCompleted = { zone, title, stars, sticker ->
                                 viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
@@ -307,6 +314,7 @@ fun DuniaPandaApp(currentUserId: String) {
                     composable(ROUTE_SANDBOX) {
                         BlockBuilderGameScreen(
                             equippedAccessory = equipped,
+                            outfitColor = outfitColor,
                             hapticsEnabled = progress.hapticsEnabled,
                             onGameCompleted = { zone, title, stars, sticker ->
                                 viewModel.recordMiniGameCompletion(zone, title, stars, sticker)

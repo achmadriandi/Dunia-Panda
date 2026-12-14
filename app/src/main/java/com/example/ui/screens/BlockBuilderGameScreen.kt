@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -43,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +48,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -67,110 +61,158 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.data.GameZone
+import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
+import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
-import com.example.ui.components.drawStar
+import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawPrism3D
+import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GrapePurple
 import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
+import kotlin.math.abs
+import kotlin.math.hypot
 
-private enum class SandboxBlock(val label: String, val color: Color) {
+private enum class SandboxBlock3D(val label: String, val color: Color) {
     EMPTY("Hapus", Color.Transparent),
     GRASS("Rumput", Color(0xFF22C55E)),
     BRICK("Pelangi", Color(0xFF8B5CF6)),
     BOUNCE("Trampolin", ElectricCyan),
     LAVA("Lava", LavaRed),
-    COIN("Koin", StarYellow),
+    COIN("Koin 3D", StarYellow),
     GOAL("Finis", Color(0xFFF59E0B))
 }
 
-private const val GRID_COLS = 10
-private const val GRID_ROWS = 7
+private data class VoxelColumn(
+    val height: Int = 0, // 0..4 blocks tall
+    val kind: SandboxBlock3D = SandboxBlock3D.EMPTY
+)
+
+private const val GRID_N = 7
 
 @Composable
 fun BlockBuilderGameScreen(
     equippedAccessory: PandaAccessory,
     hapticsEnabled: Boolean,
     onGameCompleted: (GameZone, String, Long, PandaSticker?) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    outfitColor: OutfitColor = OutfitColor.OCEAN
 ) {
     val haptics = LocalHapticFeedback.current
 
-    fun createStarterGrid(template: Int): List<SandboxBlock> {
-        val cells = MutableList(GRID_COLS * GRID_ROWS) { SandboxBlock.EMPTY }
-        fun set(c: Int, r: Int, b: SandboxBlock) {
-            if (c in 0 until GRID_COLS && r in 0 until GRID_ROWS) cells[r * GRID_COLS + c] = b
+    fun createPreset3D(template: Int): List<VoxelColumn> {
+        val cells = MutableList(GRID_N * GRID_N) { VoxelColumn() }
+        fun put(gx: Int, gy: Int, h: Int, k: SandboxBlock3D) {
+            if (gx in 0 until GRID_N && gy in 0 until GRID_N) {
+                cells[gy * GRID_N + gx] = VoxelColumn(h, k)
+            }
         }
-        // Starter ground & Goal
-        set(0, 6, SandboxBlock.GRASS)
-        set(1, 6, SandboxBlock.GRASS)
-        if (template == 0) {
-            // Obby Tower Preset
-            set(2, 6, SandboxBlock.LAVA); set(3, 6, SandboxBlock.LAVA)
-            set(4, 5, SandboxBlock.BRICK); set(5, 5, SandboxBlock.BOUNCE)
-            set(7, 3, SandboxBlock.GRASS); set(8, 3, SandboxBlock.COIN)
-            set(9, 2, SandboxBlock.GOAL)
-        } else if (template == 1) {
-            // Lava Bridge Preset
-            for (c in 2..7) set(c, 6, SandboxBlock.LAVA)
-            set(2, 4, SandboxBlock.BRICK); set(4, 4, SandboxBlock.COIN)
-            set(5, 4, SandboxBlock.BRICK); set(7, 4, SandboxBlock.BOUNCE)
-            set(9, 2, SandboxBlock.GOAL)
-        } else {
-            // Minimal Blank Starter
-            set(9, 6, SandboxBlock.GOAL)
+        when (template) {
+            0 -> {
+                // Menara Obby 3D
+                put(0, 6, 1, SandboxBlock3D.GRASS)
+                put(1, 6, 1, SandboxBlock3D.GRASS)
+                put(2, 6, 1, SandboxBlock3D.LAVA)
+                put(2, 5, 1, SandboxBlock3D.BRICK)
+                put(3, 5, 2, SandboxBlock3D.BRICK)
+                put(3, 4, 2, SandboxBlock3D.BOUNCE)
+                put(4, 3, 3, SandboxBlock3D.GRASS)
+                put(5, 3, 3, SandboxBlock3D.COIN)
+                put(5, 2, 3, SandboxBlock3D.BRICK)
+                put(6, 1, 4, SandboxBlock3D.GOAL)
+            }
+            1 -> {
+                // Jembatan Lava 3D
+                for (x in 1..5) {
+                    put(x, 4, 1, SandboxBlock3D.LAVA)
+                    put(x, 3, 1, SandboxBlock3D.LAVA)
+                }
+                put(0, 3, 1, SandboxBlock3D.GRASS)
+                put(2, 3, 2, SandboxBlock3D.BRICK)
+                put(3, 3, 2, SandboxBlock3D.COIN)
+                put(4, 3, 2, SandboxBlock3D.BOUNCE)
+                put(6, 2, 3, SandboxBlock3D.GOAL)
+            }
+            else -> {
+                // Kanvas Kosong + Finis
+                put(0, 6, 1, SandboxBlock3D.GRASS)
+                put(6, 0, 1, SandboxBlock3D.GOAL)
+            }
         }
         return cells
     }
 
-    val grid = remember { mutableStateListOf<SandboxBlock>().apply { addAll(createStarterGrid(0)) } }
-    var selectedBrush by remember { mutableStateOf(SandboxBlock.BRICK) }
+    val columns = remember { mutableStateListOf<VoxelColumn>().apply { addAll(createPreset3D(0)) } }
+    var selectedBrush by remember { mutableStateOf(SandboxBlock3D.BRICK) }
     var isPlayMode by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
+    var animTime by remember { mutableFloatStateOf(0f) }
 
-    // Play Mode Physics State (in Grid Units: x in 0..10, y in 0..7)
-    var pX by remember { mutableFloatStateOf(0.8f) }
-    var pY by remember { mutableFloatStateOf(4.8f) }
-    var vY by remember { mutableFloatStateOf(0f) }
-    var grounded by remember { mutableStateOf(false) }
-    var moveLeft by remember { mutableStateOf(false) }
-    var moveRight by remember { mutableStateOf(false) }
+    // 3D Play Mode Physics (Grid world coordinates 0.0..7.0)
+    var px by remember { mutableFloatStateOf(0.5f) }
+    var py by remember { mutableFloatStateOf(6.5f) }
+    var pz by remember { mutableFloatStateOf(1.0f) }
+    var vz by remember { mutableFloatStateOf(0f) }
+    var grounded by remember { mutableStateOf(true) }
+    var joyX by remember { mutableFloatStateOf(0f) }
+    var joyY by remember { mutableFloatStateOf(0f) }
+    var walkPhase by remember { mutableFloatStateOf(0f) }
     var jumpQueued by remember { mutableStateOf(false) }
-    val collectedCoinCells = remember { mutableStateListOf<Int>() }
+    val collectedCoins = remember { mutableStateListOf<Int>() }
 
     var isCompleted by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
 
+    fun topZAt(wx: Float, wy: Float): Pair<Float, SandboxBlock3D?> {
+        val gx = wx.toInt()
+        val gy = wy.toInt()
+        if (gx !in 0 until GRID_N || gy !in 0 until GRID_N) return 0f to null
+        val col = columns[gy * GRID_N + gx]
+        return when (col.kind) {
+            SandboxBlock3D.EMPTY -> 0f to null
+            SandboxBlock3D.COIN, SandboxBlock3D.GOAL -> (col.height - 1).coerceAtLeast(0).toFloat() to col.kind
+            else -> col.height.toFloat() to col.kind
+        }
+    }
+
     fun enterPlayMode() {
-        pX = 0.8f
-        pY = 4.6f
-        vY = 0f
-        grounded = false
-        collectedCoinCells.clear()
+        px = 0.5f
+        py = 6.5f
+        pz = topZAt(px, py).first + 0.1f
+        vz = 0f
+        grounded = true
+        collectedCoins.clear()
         isPlayMode = true
     }
 
     LaunchedEffect(isPlayMode, isCompleted) {
-        if (!isPlayMode || isCompleted) return@LaunchedEffect
         var lastNanos = 0L
-        while (isPlayMode && !isCompleted) {
+        while (!isCompleted) {
             withFrameNanos { nanos ->
                 if (lastNanos == 0L) {
                     lastNanos = nanos
                     return@withFrameNanos
                 }
-                val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
+                val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
                 lastNanos = nanos
+                animTime += dt
 
-                val dir = (if (moveRight) 1f else 0f) - (if (moveLeft) 1f else 0f)
-                pX = (pX + dir * 4.4f * dt).coerceIn(0.25f, GRID_COLS - 0.25f)
+                if (!isPlayMode) return@withFrameNanos
+
+                val vx = (joyX + joyY) * 3.4f
+                val vy = (-joyX + joyY) * 3.4f
+                px = (px + vx * dt).coerceIn(0.2f, GRID_N - 0.2f)
+                py = (py + vy * dt).coerceIn(0.2f, GRID_N - 0.2f)
+                if (hypot(joyX, joyY) > 0.1f) walkPhase += dt * 11f
 
                 if (jumpQueued && grounded) {
-                    vY = -8.6f
+                    vz = 8.4f
                     grounded = false
                     jumpQueued = false
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -178,250 +220,313 @@ fun BlockBuilderGameScreen(
                     jumpQueued = false
                 }
 
-                val prevBottom = pY + 0.72f
-                vY = (vY + 18.5f * dt).coerceAtMost(12f)
-                pY += vY * dt
-                val newBottom = pY + 0.72f
+                val (surfaceZ, surfaceKind) = topZAt(px, py)
+                vz -= 22f * dt
+                val nextZ = pz + vz * dt
 
-                grounded = false
-                val colStart = ((pX - 0.22f).toInt()).coerceIn(0, GRID_COLS - 1)
-                val colEnd = ((pX + 0.22f).toInt()).coerceIn(0, GRID_COLS - 1)
-                val rowTop = (pY.toInt()).coerceIn(0, GRID_ROWS - 1)
-                val rowBottom = (newBottom.toInt()).coerceIn(0, GRID_ROWS - 1)
-
-                for (r in rowTop..rowBottom) {
-                    for (c in colStart..colEnd) {
-                        val idx = r * GRID_COLS + c
-                        val block = grid[idx]
-                        when (block) {
-                            SandboxBlock.GRASS, SandboxBlock.BRICK, SandboxBlock.BOUNCE -> {
-                                if (vY >= 0f && prevBottom <= r + 0.30f && newBottom >= r.toFloat()) {
-                                    pY = r - 0.72f
-                                    if (block == SandboxBlock.BOUNCE) {
-                                        vY = -11.4f
-                                        grounded = false
-                                    } else {
-                                        vY = 0f
-                                        grounded = true
-                                    }
-                                }
-                            }
-                            SandboxBlock.LAVA -> {
-                                // Respawn at start
-                                pX = 0.8f; pY = 4.6f; vY = 0f
-                            }
-                            SandboxBlock.COIN -> {
-                                if (!collectedCoinCells.contains(idx)) {
-                                    collectedCoinCells.add(idx)
-                                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-                            SandboxBlock.GOAL -> {
-                                isCompleted = true
-                                if (!rewardSent) {
-                                    rewardSent = true
-                                    onGameCompleted(
-                                        GameZone.SANDBOX,
-                                        "Menang di Dunia Buatan Sendiri",
-                                        4L,
-                                        PandaSticker.WORLD_CREATOR
-                                    )
-                                }
-                            }
-                            SandboxBlock.EMPTY -> Unit
-                        }
+                if (nextZ <= surfaceZ && pz >= surfaceZ - 0.55f && vz <= 0f) {
+                    pz = surfaceZ
+                    vz = 0f
+                    grounded = true
+                    if (surfaceKind == SandboxBlock3D.BOUNCE) {
+                        vz = 11.4f
+                        grounded = false
+                    } else if (surfaceKind == SandboxBlock3D.LAVA) {
+                        px = 0.5f; py = 6.5f; pz = topZAt(0.5f, 6.5f).first + 0.2f; vz = 0f
                     }
+                } else {
+                    pz = nextZ
+                    grounded = false
                 }
 
-                if (pY > GRID_ROWS + 0.5f) {
-                    pX = 0.8f; pY = 4.6f; vY = 0f
+                // Coin / Goal check in current cell
+                val gx = px.toInt().coerceIn(0, GRID_N - 1)
+                val gy = py.toInt().coerceIn(0, GRID_N - 1)
+                val idx = gy * GRID_N + gx
+                val col = columns[idx]
+                if (col.kind == SandboxBlock3D.COIN && !collectedCoins.contains(idx)) {
+                    collectedCoins.add(idx)
+                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                } else if (col.kind == SandboxBlock3D.GOAL && abs(pz - (col.height - 1).coerceAtLeast(0)) < 1.3f) {
+                    isCompleted = true
+                    if (!rewardSent) {
+                        rewardSent = true
+                        onGameCompleted(
+                            GameZone.SANDBOX,
+                            "Menang di Dunia Voxel 3D Buatan Sendiri",
+                            4L,
+                            PandaSticker.WORLD_CREATOR
+                        )
+                    }
                 }
             }
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFE0F2FE), Color(0xFFF8FAFC))))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFFBAE6FD), Color(0xFFF1F5F9))))
     ) {
-        // Header with Mode Switcher
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(shape = CircleShape, color = Color.White, shadowElevation = 2.dp) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("sandbox_back_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
-                }
-            }
-
-            Button(
-                onClick = {
-                    if (isPlayMode) isPlayMode = false else enterPlayMode()
-                },
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isPlayMode) BloxBlue else BambooGreen
-                ),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("sandbox_toggle_mode_btn")
-            ) {
-                Icon(
-                    imageVector = if (isPlayMode) Icons.Rounded.Build else Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (isPlayMode) "Kembali Edit" else "MAINKAN DUNIAKU!",
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-        }
-
-        // Template Presets (only in Build Mode)
-        if (!isPlayMode) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Menara Obby", "Jembatan Lava", "Kanvas Kosong").forEachIndexed { idx, label ->
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            grid.clear()
-                            grid.addAll(createStarterGrid(idx))
-                        },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                    )
-                }
-            }
-        }
-
-        // Interactive Grid Canvas
-        Box(
+        // 3D Voxel World Canvas (Build + Play)
+        Canvas(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFFE0F2FE))))
-                .border(2.dp, Color.White, RoundedCornerShape(24.dp))
+                .fillMaxSize()
                 .onSizeChanged { canvasSize = it }
                 .pointerInput(isPlayMode, selectedBrush) {
                     if (!isPlayMode) {
                         detectTapGestures { offset ->
-                            val cellW = canvasSize.width / GRID_COLS.toFloat()
-                            val cellH = canvasSize.height / GRID_ROWS.toFloat()
-                            val col = (offset.x / cellW).toInt().coerceIn(0, GRID_COLS - 1)
-                            val row = (offset.y / cellH).toInt().coerceIn(0, GRID_ROWS - 1)
-                            grid[row * GRID_COLS + col] = selectedBrush
-                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val minDim = minOf(canvasSize.width, canvasSize.height).toFloat()
+                            val scale = (minDim / 7.8f).coerceIn(34f, 66f)
+                            val cam = Camera3D(
+                                camX = 3.5f,
+                                camY = 3.5f,
+                                camZ = 0.6f,
+                                centerX = canvasSize.width * 0.5f,
+                                centerY = canvasSize.height * 0.50f,
+                                scale = scale
+                            )
+                            // Pick nearest tapped 3D cell/column from front-to-back
+                            var bestCell: Pair<Int, Float>? = null
+                            for (gy in (GRID_N - 1) downTo 0) {
+                                for (gx in (GRID_N - 1) downTo 0) {
+                                    val idx = gy * GRID_N + gx
+                                    val col = columns[idx]
+                                    val h = if (col.kind == SandboxBlock3D.EMPTY) 0f else col.height.toFloat()
+                                    val topCenter = cam.project(gx + 0.5f, gy + 0.5f, h)
+                                    val dist = hypot(offset.x - topCenter.x, offset.y - topCenter.y)
+                                    if (dist < scale * 0.68f) {
+                                        if (bestCell == null || dist < bestCell.second) {
+                                            bestCell = idx to dist
+                                        }
+                                    }
+                                }
+                            }
+                            bestCell?.let { (idx, _) ->
+                                val cur = columns[idx]
+                                columns[idx] = when (selectedBrush) {
+                                    SandboxBlock3D.EMPTY -> {
+                                        val nh = (cur.height - 1).coerceAtLeast(0)
+                                        if (nh == 0) VoxelColumn() else cur.copy(height = nh)
+                                    }
+                                    SandboxBlock3D.COIN, SandboxBlock3D.GOAL -> {
+                                        VoxelColumn(height = cur.height.coerceIn(1, 4), kind = selectedBrush)
+                                    }
+                                    else -> {
+                                        val nextH = if (cur.kind == selectedBrush) ((cur.height % 4) + 1) else cur.height.coerceAtLeast(1)
+                                        VoxelColumn(height = nextH, kind = selectedBrush)
+                                    }
+                                }
+                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                         }
                     }
                 }
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cellW = size.width / GRID_COLS.toFloat()
-                val cellH = size.height / GRID_ROWS.toFloat()
+            val scale = (size.minDimension / 7.8f).coerceIn(34f, 66f)
+            val cam = Camera3D(
+                camX = if (isPlayMode) px * 0.5f + 1.75f else 3.5f,
+                camY = if (isPlayMode) py * 0.5f + 1.75f else 3.5f,
+                camZ = if (isPlayMode) pz * 0.35f + 0.6f else 0.6f,
+                centerX = size.width * 0.5f,
+                centerY = size.height * 0.50f,
+                scale = scale
+            )
 
-                // Subtle grid lines in Build mode
-                if (!isPlayMode) {
-                    for (c in 1 until GRID_COLS) {
-                        drawLine(Color(0x330F172A), Offset(c * cellW, 0f), Offset(c * cellW, size.height), strokeWidth = 1.5f)
-                    }
-                    for (r in 1 until GRID_ROWS) {
-                        drawLine(Color(0x330F172A), Offset(0f, r * cellH), Offset(size.width, r * cellH), strokeWidth = 1.5f)
-                    }
+            // 1. 7x7 Baseplate Floor
+            for (gy in 0 until GRID_N) {
+                for (gx in 0 until GRID_N) {
+                    val col = if ((gx + gy) % 2 == 0) Color(0xFF94A3B8) else Color(0xFFCBD5E1)
+                    drawPrism3D(cam, gx.toFloat(), gy.toFloat(), -0.35f, 1f, 1f, 0.35f, col, hasStuds = !isPlayMode)
                 }
+            }
 
-                for (r in 0 until GRID_ROWS) {
-                    for (c in 0 until GRID_COLS) {
-                        val idx = r * GRID_COLS + c
-                        val block = grid[idx]
-                        val x = c * cellW
-                        val y = r * cellH
-                        when (block) {
-                            SandboxBlock.EMPTY -> Unit
-                            SandboxBlock.COIN -> {
-                                if (!isPlayMode || !collectedCoinCells.contains(idx)) {
-                                    drawStar(Offset(x + cellW / 2f, y + cellH / 2f), minOf(cellW, cellH) * 0.34f, StarYellow)
+            // 2. Depth-sorted Voxel Columns + 3D Poko Avatar
+            val renderItems = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
+            for (gy in 0 until GRID_N) {
+                for (gx in 0 until GRID_N) {
+                    val idx = gy * GRID_N + gx
+                    val col = columns[idx]
+                    if (col.kind == SandboxBlock3D.EMPTY || col.height <= 0) continue
+                    val depth = gx + 0.5f + gy + 0.5f
+                    renderItems.add(depth to {
+                        when (col.kind) {
+                            SandboxBlock3D.COIN -> {
+                                val baseZ = (col.height - 1).coerceAtLeast(0).toFloat()
+                                if (baseZ > 0f) {
+                                    drawPrism3D(cam, gx.toFloat(), gy.toFloat(), 0f, 1f, 1f, baseZ, SandboxBlock3D.GRASS.color, hasStuds = true)
+                                }
+                                if (!isPlayMode || !collectedCoins.contains(idx)) {
+                                    drawFloatingStar3D(cam, gx + 0.5f, gy + 0.5f, baseZ + 0.5f, baseZ, animTime)
                                 }
                             }
-                            SandboxBlock.GOAL -> {
-                                drawLine(Color(0xFF1E293B), Offset(x + cellW * 0.3f, y + cellH * 0.1f), Offset(x + cellW * 0.3f, y + cellH), strokeWidth = 5f)
-                                drawRoundRect(Color(0xFFF59E0B), Offset(x + cellW * 0.3f, y + cellH * 0.1f), Size(cellW * 0.55f, cellH * 0.4f), CornerRadius(6f, 6f))
+                            SandboxBlock3D.GOAL -> {
+                                val baseZ = (col.height - 1).coerceAtLeast(0).toFloat()
+                                if (baseZ > 0f) {
+                                    drawPrism3D(cam, gx.toFloat(), gy.toFloat(), 0f, 1f, 1f, baseZ, SandboxBlock3D.BRICK.color, hasStuds = true)
+                                }
+                                drawPrism3D(cam, gx + 0.1f, gy + 0.1f, baseZ, 0.8f, 0.8f, 0.25f, Color(0xFFF59E0B), glowAlpha = 0.28f)
+                                drawPrism3D(cam, gx + 0.44f, gy + 0.44f, baseZ + 0.25f, 0.12f, 0.12f, 1.3f, Color(0xFF1E293B))
+                                drawPrism3D(cam, gx + 0.44f, gy + 0.14f, baseZ + 1.1f, 0.45f, 0.30f, 0.35f, StarYellow)
                             }
                             else -> {
-                                drawRoundRect(
-                                    color = block.color,
-                                    topLeft = Offset(x + 2f, y + 2f),
-                                    size = Size(cellW - 4f, cellH - 4f),
-                                    cornerRadius = CornerRadius(10f, 10f)
-                                )
-                                drawRoundRect(
-                                    color = Color.White.copy(alpha = 0.28f),
-                                    topLeft = Offset(x + 6f, y + 4f),
-                                    size = Size(cellW - 12f, 5f),
-                                    cornerRadius = CornerRadius(4f, 4f)
-                                )
+                                for (layer in 0 until col.height) {
+                                    drawPrism3D(
+                                        cam = cam,
+                                        x = gx.toFloat(),
+                                        y = gy.toFloat(),
+                                        z = layer.toFloat(),
+                                        w = 1f,
+                                        d = 1f,
+                                        h = 1f,
+                                        topColor = col.kind.color,
+                                        hasStuds = true,
+                                        glowAlpha = if (col.kind == SandboxBlock3D.LAVA || col.kind == SandboxBlock3D.BOUNCE) 0.15f else 0f
+                                    )
+                                }
                             }
                         }
+                    })
+                }
+            }
+
+            if (isPlayMode) {
+                val (groundZ, _) = topZAt(px, py)
+                renderItems.add((px + py + 0.1f) to {
+                    drawRobloxCharacter3D(
+                        cam = cam,
+                        wx = px,
+                        wy = py,
+                        wz = pz,
+                        groundZ = groundZ,
+                        walkPhase = walkPhase,
+                        isMoving = hypot(joyX, joyY) > 0.1f,
+                        outfitColor = outfitColor,
+                        accessory = equippedAccessory,
+                        animTime = animTime
+                    )
+                })
+            }
+
+            renderItems.sortedBy { it.first }.forEach { (_, drawFn) -> drawFn() }
+        }
+
+        // Top Header & Template Presets
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("sandbox_back_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                     }
                 }
 
-                // Poko sprite in Play Mode
-                if (isPlayMode) {
-                    val sx = pX * cellW
-                    val sy = pY * cellH
-                    drawRoundRect(BloxBlue, Offset(sx - cellW * 0.24f, sy + cellH * 0.34f), Size(cellW * 0.48f, cellH * 0.36f), CornerRadius(6f, 6f))
-                    drawRoundRect(Color.White, Offset(sx - cellW * 0.26f, sy), Size(cellW * 0.52f, cellH * 0.42f), CornerRadius(8f, 8f))
-                    drawRoundRect(Color(0xFF0F172A), Offset(sx - cellW * 0.26f, sy), Size(cellW * 0.52f, cellH * 0.42f), CornerRadius(8f, 8f), style = Stroke(width = 2.5f))
+                Button(
+                    onClick = { if (isPlayMode) isPlayMode = false else enterPlayMode() },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isPlayMode) BloxBlue else BambooGreen
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("sandbox_toggle_mode_btn")
+                ) {
+                    Icon(
+                        imageVector = if (isPlayMode) Icons.Rounded.Build else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isPlayMode) "Kembali Edit 3D" else "MAINKAN 3D!",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
+            if (!isPlayMode) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Menara Obby 3D" to 0, "Jembatan Lava 3D" to 1, "Kanvas Kosong" to 2)) { (label, idx) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                columns.clear()
+                                columns.addAll(createPreset3D(idx))
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
                 }
             }
         }
 
-        // Bottom Palette (Build Mode) OR Jump Controls (Play Mode)
+        // Bottom Palette (Build) OR 360° Joystick + Jump (Play)
         if (!isPlayMode) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(SandboxBlock.entries) { block ->
-                    val selected = selectedBrush == block
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (selected) GrapePurple else Color.White,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier
-                            .clickable { selectedBrush = block }
-                            .testTag("sandbox_brush_${block.name.lowercase()}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xDDFFFFFF)
+                ) {
+                    Text(
+                        text = "Ketuk kotak 3D untuk menumpuk hingga 4 blok! Pilih blok:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF0F172A),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
+                ) {
+                    items(SandboxBlock3D.entries) { block ->
+                        val selected = selectedBrush == block
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) GrapePurple else Color.White,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier
+                                .clickable { selectedBrush = block }
+                                .testTag("sandbox_brush_${block.name.lowercase()}")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(if (block == SandboxBlock.EMPTY) Color(0xFFCBD5E1) else block.color)
-                            )
-                            Text(
-                                text = block.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) Color.White else Color(0xFF0F172A)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(if (block == SandboxBlock3D.EMPTY) Color(0xFFCBD5E1) else block.color)
+                                )
+                                Text(
+                                    text = block.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) Color.White else Color(0xFF0F172A)
+                                )
+                            }
                         }
                     }
                 }
@@ -429,26 +534,27 @@ fun BlockBuilderGameScreen(
         } else {
             Row(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Bottom
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SandboxHoldButton(moveLeft, { moveLeft = it }, Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Kiri")
-                    SandboxHoldButton(moveRight, { moveRight = it }, Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Kanan")
-                }
+                VirtualAnalogJoystick(
+                    onMove = { x, y -> joyX = x; joyY = y }
+                )
                 Surface(
                     shape = CircleShape,
                     color = BambooGreen,
-                    shadowElevation = 5.dp,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
-                        .size(70.dp)
+                        .size(76.dp)
                         .clip(CircleShape)
                         .pointerInput(Unit) { detectTapGestures(onPress = { jumpQueued = true }) }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                 }
             }
@@ -457,8 +563,8 @@ fun BlockBuilderGameScreen(
 
     if (isCompleted) {
         CelebrationOverlay(
-            title = "Arsitek Dunia Hebat!",
-            subtitle = "Kamu membangun arena dan menaklukkan bendera finis buatanmu sendiri!",
+            title = "Arsitek Dunia 3D Hebat!",
+            subtitle = "Kamu membangun dunia 3D bertingkat dan menaklukkan bendera finis buatanmu sendiri!",
             starsEarned = 4,
             unlockedSticker = PandaSticker.WORLD_CREATOR,
             equippedAccessory = equippedAccessory,
@@ -469,35 +575,5 @@ fun BlockBuilderGameScreen(
             },
             onBackHome = onBack
         )
-    }
-}
-
-@Composable
-private fun SandboxHoldButton(
-    isPressed: Boolean,
-    onPressedChange: (Boolean) -> Unit,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String
-) {
-    Surface(
-        shape = CircleShape,
-        color = if (isPressed) BloxBlue else Color.White,
-        shadowElevation = 5.dp,
-        modifier = Modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        onPressedChange(true)
-                        tryAwaitRelease()
-                        onPressedChange(false)
-                    }
-                )
-            }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, tint = if (isPressed) Color.White else Color(0xFF0F172A), modifier = Modifier.size(34.dp))
-        }
     }
 }

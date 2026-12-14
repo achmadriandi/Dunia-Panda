@@ -45,22 +45,24 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.GameZone
+import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.CelebrationOverlay
-import com.example.ui.theme.BambooGreen
-import com.example.ui.theme.BerryCoral
-import com.example.ui.theme.BloxBlue
+import com.example.ui.components.darken
+import com.example.ui.components.drawStar
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.LavaRed
@@ -68,12 +70,12 @@ import com.example.ui.theme.StarYellow
 import kotlin.math.abs
 import kotlin.random.Random
 
-private enum class TrackItemKind { COIN, NITRO, CONE }
+private enum class TrackItemKind3D { COIN, NITRO, CONE }
 
-private data class TrackEntity(
+private data class TrackEntity3D(
     val lane: Int, // 0, 1, 2
-    var y: Float,  // 0f..1f normalized screen height
-    val kind: TrackItemKind
+    var z: Float,  // 28f (horizon) down to 0.8f (near camera)
+    val kind: TrackItemKind3D
 )
 
 @Composable
@@ -81,30 +83,33 @@ fun TurboKartGameScreen(
     equippedAccessory: PandaAccessory,
     hapticsEnabled: Boolean,
     onGameCompleted: (GameZone, String, Long, PandaSticker?) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    outfitColor: OutfitColor = OutfitColor.OCEAN
 ) {
     val haptics = LocalHapticFeedback.current
 
     var sessionId by remember { mutableIntStateOf(0) }
     var currentLane by remember { mutableIntStateOf(1) }
+    var smoothLaneX by remember { mutableFloatStateOf(0f) } // -1f..1f
     var timeLeft by remember { mutableFloatStateOf(30f) }
     var score by remember { mutableIntStateOf(0) }
     var lives by remember { mutableIntStateOf(3) }
-    var nitroCharge by remember { mutableFloatStateOf(0.35f) }
+    var nitroCharge by remember { mutableFloatStateOf(0.4f) }
     var turboTimer by remember { mutableFloatStateOf(0f) }
     var roadScroll by remember { mutableFloatStateOf(0f) }
     var spawnTimer by remember { mutableFloatStateOf(0f) }
 
-    val entities = remember { mutableStateListOf<TrackEntity>() }
+    val entities = remember { mutableStateListOf<TrackEntity3D>() }
     var isFinished by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
 
     fun resetRace() {
         currentLane = 1
+        smoothLaneX = 0f
         timeLeft = 30f
         score = 0
         lives = 3
-        nitroCharge = 0.35f
+        nitroCharge = 0.4f
         turboTimer = 0f
         entities.clear()
         isFinished = false
@@ -124,7 +129,7 @@ fun TurboKartGameScreen(
             }
             onGameCompleted(
                 GameZone.RACING,
-                "Balap Kart Blox ($score poin)",
+                "Balap Kart 3D ($score poin)",
                 starsEarned,
                 if (completedFull) PandaSticker.TURBO_RACER else null
             )
@@ -149,43 +154,47 @@ fun TurboKartGameScreen(
                     return@withFrameNanos
                 }
 
+                // Smooth lateral steering
+                val targetLaneX = (currentLane - 1).toFloat()
+                smoothLaneX += (targetLaneX - smoothLaneX) * (dt * 12f).coerceAtMost(1f)
+
                 if (turboTimer > 0f) turboTimer = (turboTimer - dt).coerceAtLeast(0f)
-                val speed = if (turboTimer > 0f) 0.92f else 0.56f
-                roadScroll = (roadScroll + dt * speed * 4f) % 1f
+                val speedZ = if (turboTimer > 0f) 24f else 14.5f
+                roadScroll = (roadScroll + dt * speedZ * 0.45f) % 2f
 
                 spawnTimer += dt
-                val spawnDelay = if (turboTimer > 0f) 0.36f else 0.54f
+                val spawnDelay = if (turboTimer > 0f) 0.34f else 0.52f
                 if (spawnTimer >= spawnDelay) {
                     spawnTimer = 0f
                     val lane = Random.nextInt(3)
                     val roll = Random.nextFloat()
                     val kind = when {
-                        roll < 0.45f -> TrackItemKind.COIN
-                        roll < 0.65f -> TrackItemKind.NITRO
-                        else -> TrackItemKind.CONE
+                        roll < 0.46f -> TrackItemKind3D.COIN
+                        roll < 0.66f -> TrackItemKind3D.NITRO
+                        else -> TrackItemKind3D.CONE
                     }
-                    entities.add(TrackEntity(lane = lane, y = -0.06f, kind = kind))
+                    entities.add(TrackEntity3D(lane = lane, z = 26f, kind = kind))
                 }
 
                 val iter = entities.listIterator()
                 while (iter.hasNext()) {
                     val item = iter.next()
-                    val nextY = item.y + speed * dt
-                    if (item.lane == currentLane && abs(nextY - 0.78f) < 0.065f) {
+                    val nextZ = item.z - speedZ * dt
+                    val itemLaneX = (item.lane - 1).toFloat()
+                    if (nextZ in 1.6f..3.1f && abs(itemLaneX - smoothLaneX) < 0.46f) {
                         iter.remove()
                         when (item.kind) {
-                            TrackItemKind.COIN -> {
+                            TrackItemKind3D.COIN -> {
                                 score += if (turboTimer > 0f) 20 else 10
                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                            TrackItemKind.NITRO -> {
+                            TrackItemKind3D.NITRO -> {
                                 nitroCharge = (nitroCharge + 0.35f).coerceAtMost(1f)
                                 score += 15
                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                            TrackItemKind.CONE -> {
+                            TrackItemKind3D.CONE -> {
                                 if (turboTimer > 0f) {
-                                    // Smash right through during Turbo!
                                     score += 25
                                 } else {
                                     lives -= 1
@@ -197,10 +206,10 @@ fun TurboKartGameScreen(
                                 }
                             }
                         }
-                    } else if (nextY > 1.05f) {
+                    } else if (nextZ < 0.6f) {
                         iter.remove()
                     } else {
-                        iter.set(item.copy(y = nextY))
+                        iter.set(item.copy(z = nextZ))
                     }
                 }
             }
@@ -210,82 +219,176 @@ fun TurboKartGameScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF16A34A)) // Green roadside grass
+            .background(Color(0xFF16A34A))
     ) {
+        // 3D Perspective Chase-Cam Canvas
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val roadLeft = w * 0.14f
-            val roadWidth = w * 0.72f
-            val laneWidth = roadWidth / 3f
+            val horizonY = h * 0.28f
+            val vanishX = w * 0.5f - smoothLaneX * (w * 0.04f)
 
-            // Road surface
-            drawRect(Color(0xFF334155), Offset(roadLeft, 0f), Size(roadWidth, h))
-            // Curbs
-            drawRect(LavaRed, Offset(roadLeft - 12f, 0f), Size(12f, h))
-            drawRect(LavaRed, Offset(roadLeft + roadWidth, 0f), Size(12f, h))
-
-            // Dashed lane dividers
-            val dashSpacing = h / 6f
-            for (i in -1..7) {
-                val dy = (i + roadScroll) * dashSpacing
-                drawRoundRect(
-                    color = Color(0xFFFDE047),
-                    topLeft = Offset(roadLeft + laneWidth - 4f, dy),
-                    size = Size(8f, dashSpacing * 0.52f),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
-                drawRoundRect(
-                    color = Color(0xFFFDE047),
-                    topLeft = Offset(roadLeft + laneWidth * 2f - 4f, dy),
-                    size = Size(8f, dashSpacing * 0.52f),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
+            // Perspective projection helper: worldX (-1.8..1.8), worldZ (1..28), worldY (height)
+            fun proj(wx: Float, wy: Float, wz: Float): Offset {
+                val invZ = 1.65f / wz.coerceAtLeast(0.6f)
+                val sx = vanishX + wx * w * 0.46f * invZ
+                val sy = horizonY + (2.05f - wy) * h * 0.40f * invZ
+                return Offset(sx, sy)
             }
 
-            // Entities (Coins, Nitro Bolts, Cones)
-            entities.forEach { item ->
-                val cx = roadLeft + laneWidth * (item.lane + 0.5f)
-                val cy = item.y * h
-                when (item.kind) {
-                    TrackItemKind.COIN -> {
-                        drawCircle(StarYellow, 22f, Offset(cx, cy))
-                        drawCircle(HoneyGold, 13f, Offset(cx, cy))
+            // 1. Sky + Sun + Distant Blocky Mountains
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = if (turboTimer > 0f) {
+                        listOf(Color(0xFF0284C7), Color(0xFF38BDF8), Color(0xFFA5F3FC))
+                    } else {
+                        listOf(Color(0xFF38BDF8), Color(0xFF7DD3FC), Color(0xFFE0F2FE))
                     }
-                    TrackItemKind.NITRO -> {
-                        drawCircle(ElectricCyan, 24f, Offset(cx, cy))
-                        drawCircle(Color.White, 12f, Offset(cx, cy))
-                    }
-                    TrackItemKind.CONE -> {
-                        drawRoundRect(Color(0xFFF97316), Offset(cx - 22f, cy - 18f), Size(44f, 36f), CornerRadius(10f, 10f))
-                        drawRoundRect(Color.White, Offset(cx - 14f, cy - 6f), Size(28f, 10f), CornerRadius(4f, 4f))
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, horizonY + 8f)
+            )
+            drawCircle(StarYellow.copy(alpha = 0.85f), radius = w * 0.09f, center = Offset(w * 0.80f, h * 0.14f))
+
+            // Blocky Roblox hills at horizon
+            val hills = Path().apply {
+                moveTo(0f, horizonY)
+                lineTo(w * 0.14f, horizonY - h * 0.08f)
+                lineTo(w * 0.28f, horizonY)
+                lineTo(w * 0.44f, horizonY - h * 0.11f)
+                lineTo(w * 0.62f, horizonY)
+                lineTo(w * 0.78f, horizonY - h * 0.07f)
+                lineTo(w, horizonY)
+                close()
+            }
+            drawPath(hills, Color(0xFF10B981).copy(alpha = 0.55f))
+
+            // 2. Ground Grass below horizon
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF22C55E), Color(0xFF15803D))),
+                topLeft = Offset(0f, horizonY),
+                size = Size(w, h - horizonY)
+            )
+
+            // 3. Perspective 3D Highway Strips
+            val segments = 22
+            for (i in 0 until segments) {
+                val zNear = 1.0f + i * 1.15f
+                val zFar = zNear + 1.15f
+                val isAlt = ((i + roadScroll.toInt()) % 2 == 0)
+
+                val lFar = proj(-1.42f, 0f, zFar)
+                val rFar = proj(1.42f, 0f, zFar)
+                val rNear = proj(1.42f, 0f, zNear)
+                val lNear = proj(-1.42f, 0f, zNear)
+
+                // Asphalt quad
+                val roadQuad = Path().apply {
+                    moveTo(lFar.x, lFar.y); lineTo(rFar.x, rFar.y)
+                    lineTo(rNear.x, rNear.y); lineTo(lNear.x, lNear.y); close()
+                }
+                drawPath(roadQuad, if (isAlt) Color(0xFF334155) else Color(0xFF3E4C5E))
+
+                // Red/White striped curbs
+                val cLFar = proj(-1.58f, 0f, zFar)
+                val cLNear = proj(-1.58f, 0f, zNear)
+                val curbLeft = Path().apply {
+                    moveTo(cLFar.x, cLFar.y); lineTo(lFar.x, lFar.y)
+                    lineTo(lNear.x, lNear.y); lineTo(cLNear.x, cLNear.y); close()
+                }
+                drawPath(curbLeft, if (isAlt) LavaRed else Color.White)
+
+                val cRFar = proj(1.58f, 0f, zFar)
+                val cRNear = proj(1.58f, 0f, zNear)
+                val curbRight = Path().apply {
+                    moveTo(rFar.x, rFar.y); lineTo(cRFar.x, cRFar.y)
+                    lineTo(cRNear.x, cRNear.y); lineTo(rNear.x, rNear.y); close()
+                }
+                drawPath(curbRight, if (isAlt) LavaRed else Color.White)
+
+                // Dashed yellow lane dividers
+                if (isAlt) {
+                    for (divX in listOf(-0.47f, 0.47f)) {
+                        val dL = proj(divX - 0.04f, 0.01f, zFar)
+                        val dR = proj(divX + 0.04f, 0.01f, zFar)
+                        val dRN = proj(divX + 0.04f, 0.01f, zNear)
+                        val dLN = proj(divX - 0.04f, 0.01f, zNear)
+                        val dash = Path().apply {
+                            moveTo(dL.x, dL.y); lineTo(dR.x, dR.y)
+                            lineTo(dRN.x, dRN.y); lineTo(dLN.x, dLN.y); close()
+                        }
+                        drawPath(dash, Color(0xFFFDE047))
                     }
                 }
             }
 
-            // Player Turbo Kart
-            val kx = roadLeft + laneWidth * (currentLane + 0.5f)
-            val ky = h * 0.78f
-            if (turboTimer > 0f) {
-                drawCircle(ElectricCyan.copy(alpha = 0.45f), 58f, Offset(kx, ky))
-                drawCircle(HoneyGold, 22f, Offset(kx, ky + 48f))
+            // 4. Roadside 3D Blocky Trees & Spectators rushing past
+            val treeStep = 3.5f
+            for (k in 0..7) {
+                val z = ((26f - k * treeStep - roadScroll * 1.75f) % 26f).let { if (it < 1.3f) it + 25f else it }
+                val scale = (1.65f / z).coerceIn(0.05f, 1.4f)
+                val leftPos = proj(-2.25f, 0f, z)
+                val rightPos = proj(2.25f, 0f, z)
+                drawPerspTree(leftPos, w * 0.16f * scale)
+                drawPerspTree(rightPos, w * 0.16f * scale)
             }
-            // Wheels
-            drawRoundRect(Color(0xFF0F172A), Offset(kx - 36f, ky - 26f), Size(14f, 22f), CornerRadius(6f, 6f))
-            drawRoundRect(Color(0xFF0F172A), Offset(kx + 22f, ky - 26f), Size(14f, 22f), CornerRadius(6f, 6f))
-            drawRoundRect(Color(0xFF0F172A), Offset(kx - 36f, ky + 12f), Size(14f, 24f), CornerRadius(6f, 6f))
-            drawRoundRect(Color(0xFF0F172A), Offset(kx + 22f, ky + 12f), Size(14f, 24f), CornerRadius(6f, 6f))
-            // Kart chassis
-            drawRoundRect(
-                color = if (turboTimer > 0f) ElectricCyan else BerryCoral,
-                topLeft = Offset(kx - 26f, ky - 38f),
-                size = Size(52f, 78f),
-                cornerRadius = CornerRadius(18f, 18f)
-            )
-            // Poko helmet in kart
-            drawCircle(Color.White, 16f, Offset(kx, ky - 4f))
-            drawCircle(Color(0xFF0F172A), 5f, Offset(kx - 10f, ky - 16f))
-            drawCircle(Color(0xFF0F172A), 5f, Offset(kx + 10f, ky - 16f))
+
+            // 5. 3D Track Entities sorted far-to-near
+            entities.sortedByDescending { it.z }.forEach { item ->
+                val laneWx = (item.lane - 1) * 0.94f
+                val basePt = proj(laneWx, 0f, item.z)
+                val sc = (1.65f / item.z).coerceIn(0.06f, 1.3f)
+                val objR = w * 0.075f * sc
+
+                when (item.kind) {
+                    TrackItemKind3D.COIN -> {
+                        val floatPt = proj(laneWx, 0.42f, item.z)
+                        drawOval(Color(0x44000000), Offset(basePt.x - objR * 0.8f, basePt.y - objR * 0.25f), Size(objR * 1.6f, objR * 0.5f))
+                        drawCircle(StarYellow.copy(alpha = 0.28f), objR * 1.4f, floatPt)
+                        drawStar(floatPt, objR, StarYellow)
+                    }
+                    TrackItemKind3D.NITRO -> {
+                        val floatPt = proj(laneWx, 0.45f, item.z)
+                        drawOval(Color(0x44000000), Offset(basePt.x - objR * 0.8f, basePt.y - objR * 0.25f), Size(objR * 1.6f, objR * 0.5f))
+                        drawPerspBlock(floatPt, objR * 1.2f, objR * 1.5f, ElectricCyan)
+                    }
+                    TrackItemKind3D.CONE -> {
+                        drawOval(Color(0x44000000), Offset(basePt.x - objR, basePt.y - objR * 0.3f), Size(objR * 2f, objR * 0.6f))
+                        drawPerspBlock(Offset(basePt.x, basePt.y - objR * 0.7f), objR * 1.5f, objR * 1.5f, Color(0xFFF97316))
+                        drawRect(Color.White, Offset(basePt.x - objR * 0.65f, basePt.y - objR * 0.9f), Size(objR * 1.3f, objR * 0.32f))
+                    }
+                }
+            }
+
+            // 6. 3D Blocky Player Poko Kart in foreground (z = 2.0f)
+            val kartBase = proj(smoothLaneX * 0.94f, 0f, 2.05f)
+            val kw = w * 0.19f
+            val kh = w * 0.11f
+            val bodyColor = if (turboTimer > 0f) ElectricCyan else Color(outfitColor.primaryHex)
+
+            // Ground shadow
+            drawOval(Color(0x55000000), Offset(kartBase.x - kw * 0.62f, kartBase.y - kh * 0.25f), Size(kw * 1.24f, kh * 0.7f))
+
+            // Turbo exhaust flames
+            if (turboTimer > 0f) {
+                drawCircle(HoneyGold.copy(alpha = 0.75f), kw * 0.26f, Offset(kartBase.x - kw * 0.22f, kartBase.y + kh * 0.12f))
+                drawCircle(HoneyGold.copy(alpha = 0.75f), kw * 0.26f, Offset(kartBase.x + kw * 0.22f, kartBase.y + kh * 0.12f))
+            }
+
+            // 4 Chunky 3D Kart Tires
+            drawPerspBlock(Offset(kartBase.x - kw * 0.48f, kartBase.y - kh * 0.2f), kw * 0.24f, kh * 0.75f, Color(0xFF0F172A))
+            drawPerspBlock(Offset(kartBase.x + kw * 0.48f, kartBase.y - kh * 0.2f), kw * 0.24f, kh * 0.75f, Color(0xFF0F172A))
+
+            // 3D Kart Chassis
+            drawPerspBlock(Offset(kartBase.x, kartBase.y - kh * 0.35f), kw * 0.92f, kh * 0.75f, bodyColor)
+            // Rear spoiler
+            drawPerspBlock(Offset(kartBase.x, kartBase.y - kh * 0.85f), kw * 0.86f, kh * 0.24f, Color(outfitColor.accentHex))
+
+            // Blocky 3D Poko Driver inside Kart
+            drawPerspBlock(Offset(kartBase.x, kartBase.y - kh * 1.25f), kw * 0.42f, kw * 0.40f, Color(0xFFFFFEFA))
+            // Panda ears on top
+            drawPerspBlock(Offset(kartBase.x - kw * 0.15f, kartBase.y - kh * 1.65f), kw * 0.12f, kw * 0.12f, Color(0xFF1E293B))
+            drawPerspBlock(Offset(kartBase.x + kw * 0.15f, kartBase.y - kh * 1.65f), kw * 0.12f, kw * 0.12f, Color(0xFF1E293B))
         }
 
         // Top HUD
@@ -333,7 +436,6 @@ fun TurboKartGameScreen(
                 }
             }
 
-            // Nitro Bar
             LinearProgressIndicator(
                 progress = { nitroCharge },
                 color = ElectricCyan,
@@ -416,8 +518,8 @@ fun TurboKartGameScreen(
     if (isFinished) {
         val wonFull = lives > 0
         CelebrationOverlay(
-            title = if (wonFull) "Pembalap Turbo Juara!" else "Balapan Seru!",
-            subtitle = "Kamu meraih skor $score di lintasan Balap Kart Blox!",
+            title = if (wonFull) "Pembalap Turbo 3D Juara!" else "Balapan 3D Seru!",
+            subtitle = "Kamu meraih skor $score di sirkuit 3D Balap Kart Blox!",
             starsEarned = if (wonFull && score >= 140) 5 else if (wonFull) 4 else 3,
             unlockedSticker = if (wonFull) PandaSticker.TURBO_RACER else null,
             equippedAccessory = equippedAccessory,
@@ -425,4 +527,24 @@ fun TurboKartGameScreen(
             onBackHome = onBack
         )
     }
+}
+
+private fun DrawScope.drawPerspBlock(center: Offset, w: Float, h: Float, color: Color) {
+    // 3D top cap + shaded front face for perspective highway objects
+    val topH = h * 0.25f
+    drawRect(color.darken(0.18f), Offset(center.x - w * 0.5f, center.y - h * 0.5f), Size(w, h))
+    val cap = Path().apply {
+        moveTo(center.x - w * 0.42f, center.y - h * 0.5f - topH)
+        lineTo(center.x + w * 0.42f, center.y - h * 0.5f - topH)
+        lineTo(center.x + w * 0.5f, center.y - h * 0.5f)
+        lineTo(center.x - w * 0.5f, center.y - h * 0.5f)
+        close()
+    }
+    drawPath(cap, color)
+}
+
+private fun DrawScope.drawPerspTree(base: Offset, size: Float) {
+    drawRect(Color(0xFF92400E), Offset(base.x - size * 0.14f, base.y - size * 0.65f), Size(size * 0.28f, size * 0.65f))
+    drawPerspBlock(Offset(base.x, base.y - size * 0.95f), size * 0.95f, size * 0.65f, Color(0xFF22C55E))
+    drawPerspBlock(Offset(base.x, base.y - size * 1.48f), size * 0.65f, size * 0.45f, Color(0xFF4ADE80))
 }

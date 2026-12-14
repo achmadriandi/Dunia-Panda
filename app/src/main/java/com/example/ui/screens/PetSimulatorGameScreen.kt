@@ -2,7 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,27 +49,36 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.GameZone
+import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
+import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawPrism3D
+import com.example.ui.components.drawRobloxCharacter3D
+import com.example.ui.components.drawTree3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GrapePurple
 import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.StarYellow
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -81,9 +89,12 @@ private data class SimPet(
     val color: Color
 )
 
-private data class BreakableNode(
+private data class BreakableNode3D(
     val id: Int,
     val title: String,
+    val wx: Float,
+    val wy: Float,
+    val size: Float,
     val maxHp: Int,
     val hp: Int,
     val rewardGems: Int,
@@ -96,7 +107,8 @@ fun PetSimulatorGameScreen(
     equippedAccessory: PandaAccessory,
     hapticsEnabled: Boolean,
     onGameCompleted: (GameZone, String, Long, PandaSticker?) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    outfitColor: OutfitColor = OutfitColor.OCEAN
 ) {
     val haptics = LocalHapticFeedback.current
 
@@ -116,19 +128,32 @@ fun PetSimulatorGameScreen(
     }
 
     var gems by remember { mutableIntStateOf(20) }
-    var crystalsBroken by remember { mutableIntStateOf(0) }
     val ownedPets = remember {
         mutableStateListOf(SimPet("Anak Panda Mini", "Pemula", 6, Color(0xFF22C55E)))
     }
-    var lastHatchedText by remember { mutableStateOf("Ketuk peti/kristal di arena untuk menambang permata!") }
+    var statusText by remember { mutableStateOf("Dekati peti/kristal 3D lalu tekan SERANG!") }
     var animTime by remember { mutableFloatStateOf(0f) }
+
+    // 3D Player position on a 10x10 Crystal Meadow island (-4.5..4.5)
+    var px by remember { mutableFloatStateOf(0f) }
+    var py by remember { mutableFloatStateOf(2.8f) }
+    var pz by remember { mutableFloatStateOf(0f) }
+    var vz by remember { mutableFloatStateOf(0f) }
+    var grounded by remember { mutableStateOf(true) }
+    var joyX by remember { mutableFloatStateOf(0f) }
+    var joyY by remember { mutableFloatStateOf(0f) }
+    var walkPhase by remember { mutableFloatStateOf(0f) }
+    var jumpQueued by remember { mutableStateOf(false) }
+
+    // Visual hit pulse for nodes
+    var attackPulse by remember { mutableFloatStateOf(0f) }
 
     val nodes = remember {
         mutableStateListOf(
-            BreakableNode(1, "Koin Emas", 24, 24, 18, StarYellow),
-            BreakableNode(2, "Peti Harta", 50, 50, 38, HoneyGold),
-            BreakableNode(3, "Kristal Biru", 95, 95, 72, ElectricCyan),
-            BreakableNode(4, "Permata Raja Pelangi", 220, 220, 180, GrapePurple, isBoss = true)
+            BreakableNode3D(1, "Koin Emas", -2.8f, 1.4f, 0.72f, 24, 24, 18, StarYellow),
+            BreakableNode3D(2, "Peti Harta", 2.8f, 1.4f, 0.85f, 50, 50, 38, HoneyGold),
+            BreakableNode3D(3, "Kristal Biru", -2.6f, -2.2f, 0.92f, 95, 95, 72, ElectricCyan),
+            BreakableNode3D(4, "Permata Raja Pelangi", 0f, -2.8f, 1.32f, 220, 220, 180, GrapePurple, isBoss = true)
         )
     }
 
@@ -137,58 +162,51 @@ fun PetSimulatorGameScreen(
 
     val teamPower = ownedPets.sortedByDescending { it.power }.take(4).sumOf { it.power }
 
+    // Nearest target within attack range (or closest overall)
+    val nearestPair = nodes.mapIndexed { idx, node -> idx to hypot(node.wx - px, node.wy - py) }
+        .minByOrNull { it.second }
+    val nearestIdx = nearestPair?.first ?: 0
+    val nearestDist = nearestPair?.second ?: 99f
+    val targetNode = nodes.getOrNull(nearestIdx)
+
     fun resetPetsGame() {
         gems = 20
-        crystalsBroken = 0
+        px = 0f; py = 2.8f; pz = 0f; vz = 0f; grounded = true
         ownedPets.clear()
         ownedPets.add(SimPet("Anak Panda Mini", "Pemula", 6, Color(0xFF22C55E)))
         nodes.clear()
         nodes.addAll(
             listOf(
-                BreakableNode(1, "Koin Emas", 24, 24, 18, StarYellow),
-                BreakableNode(2, "Peti Harta", 50, 50, 38, HoneyGold),
-                BreakableNode(3, "Kristal Biru", 95, 95, 72, ElectricCyan),
-                BreakableNode(4, "Permata Raja Pelangi", 220, 220, 180, GrapePurple, isBoss = true)
+                BreakableNode3D(1, "Koin Emas", -2.8f, 1.4f, 0.72f, 24, 24, 18, StarYellow),
+                BreakableNode3D(2, "Peti Harta", 2.8f, 1.4f, 0.85f, 50, 50, 38, HoneyGold),
+                BreakableNode3D(3, "Kristal Biru", -2.6f, -2.2f, 0.92f, 95, 95, 72, ElectricCyan),
+                BreakableNode3D(4, "Permata Raja Pelangi", 0f, -2.8f, 1.32f, 220, 220, 180, GrapePurple, isBoss = true)
             )
         )
-        lastHatchedText = "Ketuk peti/kristal di arena untuk menambang permata!"
+        statusText = "Dekati peti/kristal 3D lalu tekan SERANG!"
         isCompleted = false
         rewardSent = false
     }
 
-    LaunchedEffect(isCompleted) {
-        var lastNanos = 0L
-        while (!isCompleted) {
-            withFrameNanos { nanos ->
-                if (lastNanos == 0L) {
-                    lastNanos = nanos
-                    return@withFrameNanos
-                }
-                val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                lastNanos = nanos
-                animTime += dt
-            }
-        }
-    }
-
     fun hitNode(index: Int) {
+        if (index !in nodes.indices) return
         val node = nodes[index]
+        attackPulse = 0.25f
         val nextHp = node.hp - teamPower
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (nextHp <= 0) {
             gems += node.rewardGems
-            crystalsBroken += 1
+            statusText = "+${node.rewardGems} 💎 dari ${node.title}!"
             if (node.isBoss && !rewardSent) {
                 rewardSent = true
                 isCompleted = true
                 onGameCompleted(
                     GameZone.PETS,
-                    "Hancurkan Permata Raja (${ownedPets.size} Pet)",
+                    "Hancurkan Permata Raja 3D (${ownedPets.size} Pet)",
                     5L,
                     PandaSticker.PET_MASTER
                 )
             } else {
-                // Respawn broken chest/crystal stronger & richer
                 nodes[index] = node.copy(
                     maxHp = (node.maxHp * 1.25f).toInt(),
                     hp = (node.maxHp * 1.25f).toInt(),
@@ -205,222 +223,376 @@ fun PetSimulatorGameScreen(
         gems -= cost
         val pet = pool[Random.nextInt(pool.size)]
         ownedPets.add(pet)
-        lastHatchedText = "Yeay! Kamu menetaskan ${pet.name} (${pet.rarity}, Kekuatan +${pet.power})!"
+        statusText = "Menetas: ${pet.name} (${pet.rarity}, ATK +${pet.power})!"
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
-    Column(
+    LaunchedEffect(isCompleted) {
+        var lastNanos = 0L
+        while (!isCompleted) {
+            withFrameNanos { nanos ->
+                if (lastNanos == 0L) {
+                    lastNanos = nanos
+                    return@withFrameNanos
+                }
+                val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
+                lastNanos = nanos
+                animTime += dt
+                if (attackPulse > 0f) attackPulse = (attackPulse - dt).coerceAtLeast(0f)
+
+                val vx = (joyX + joyY) * 3.8f
+                val vy = (-joyX + joyY) * 3.8f
+                px = (px + vx * dt).coerceIn(-4.2f, 4.2f)
+                py = (py + vy * dt).coerceIn(-4.2f, 4.2f)
+                if (hypot(joyX, joyY) > 0.1f) walkPhase += dt * 11f
+
+                if (jumpQueued && grounded) {
+                    vz = 8.0f
+                    grounded = false
+                    jumpQueued = false
+                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                } else {
+                    jumpQueued = false
+                }
+
+                if (!grounded) {
+                    vz -= 22f * dt
+                    pz += vz * dt
+                    if (pz <= 0f) {
+                        pz = 0f
+                        vz = 0f
+                        grounded = true
+                    }
+                }
+            }
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFECFDF5), Color(0xFFE0F2FE))))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(Brush.verticalGradient(listOf(Color(0xFF0EA5E9), Color(0xFF67E8F9), Color(0xFFD9F99D))))
     ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(shape = CircleShape, color = Color.White, shadowElevation = 2.dp) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("pets_back_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
+        // Full 3D Crystal Meadow World Canvas
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val scale = (size.minDimension / 8.8f).coerceIn(36f, 68f)
+            val cam = Camera3D(
+                camX = px * 0.72f,
+                camY = py * 0.72f,
+                camZ = pz * 0.4f,
+                centerX = size.width * 0.5f,
+                centerY = size.height * 0.47f,
+                scale = scale
+            )
+
+            // 1. 10x10 3D Meadow Floor Tiles
+            for (gx in -5..4) {
+                for (gy in -5..4) {
+                    val isBossZone = gx in -1..0 && gy in -4..-2
+                    val isPath = abs(gx) <= 0 || abs(gy) <= 0
+                    val topCol = when {
+                        isBossZone -> Color(0xFFE9D5FF)
+                        isPath -> Color(0xFFFEF08A)
+                        (gx + gy) % 2 == 0 -> Color(0xFF4ADE80)
+                        else -> Color(0xFF22C55E)
+                    }
+                    drawPrism3D(cam, gx.toFloat(), gy.toFloat(), -0.55f, 1f, 1f, 0.55f, topCol, hasStuds = true)
                 }
             }
 
-            Surface(shape = RoundedCornerShape(20.dp), color = BloxBlue, shadowElevation = 3.dp) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Rounded.Diamond, contentDescription = null, tint = Color(0xFF67E8F9), modifier = Modifier.size(20.dp))
-                    Text("$gems Permata", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                }
+            // 2. Depth-sorted 3D Props, Chests, Crystals, Pets & Poko Avatar
+            val renderItems = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
+
+            // Corner 3D Trees
+            listOf(-4.2f to -4.2f, 4.0f to -4.2f, -4.2f to 4.0f, 4.0f to 4.0f).forEach { (tx, ty) ->
+                renderItems.add((tx + ty) to { drawTree3D(cam, tx, ty, 0f) })
             }
 
-            Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 2.dp) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Rounded.Pets, contentDescription = null, tint = GrapePurple, modifier = Modifier.size(18.dp))
-                    Text("ATK $teamPower", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
+            // Breakable 3D Chests / Crystals
+            nodes.forEachIndexed { idx, node ->
+                val isSelected = idx == nearestIdx
+                val shake = if (isSelected && attackPulse > 0f) sin(animTime * 45f) * 0.08f else 0f
+                val bob = if (node.isBoss) sin(animTime * 2.5f) * 0.14f else 0f
+                val h = if (node.isBoss) 1.55f else node.size * 0.92f
+                renderItems.add((node.wx + node.wy) to {
+                    // Selection ring on ground
+                    if (isSelected && nearestDist < 2.6f) {
+                        val c = cam.project(node.wx, node.wy, 0.03f)
+                        drawOval(
+                            color = Color(0x55FFFFFF),
+                            topLeft = Offset(c.x - scale * node.size * 0.9f, c.y - scale * node.size * 0.45f),
+                            size = Size(scale * node.size * 1.8f, scale * node.size * 0.9f)
+                        )
+                    }
+                    drawPrism3D(
+                        cam = cam,
+                        x = node.wx - node.size * 0.5f + shake,
+                        y = node.wy - node.size * 0.5f,
+                        z = bob,
+                        w = node.size,
+                        d = node.size,
+                        h = h,
+                        topColor = node.color,
+                        hasStuds = !node.isBoss,
+                        glowAlpha = if (node.isBoss) 0.28f else if (isSelected) 0.16f else 0f
+                    )
+                    if (node.isBoss) {
+                        // Crown crystal spire on boss
+                        drawPrism3D(
+                            cam = cam,
+                            x = node.wx - 0.34f + shake,
+                            y = node.wy - 0.34f,
+                            z = h + bob,
+                            w = 0.68f,
+                            d = 0.68f,
+                            h = 0.55f,
+                            topColor = StarYellow,
+                            glowAlpha = 0.25f
+                        )
+                    }
+                })
             }
+
+            // Equipped 3D Blocky Pets orbiting Poko in 3D!
+            val activePets = ownedPets.sortedByDescending { it.power }.take(4)
+            activePets.forEachIndexed { idx, pet ->
+                val angle = animTime * 2.2f + idx * (2f * Math.PI.toFloat() / activePets.size)
+                val petX = px + cos(angle) * 1.15f
+                val petY = py + sin(angle) * 1.15f
+                val petZ = pz + 0.14f + abs(sin(animTime * 4.5f + idx)) * 0.16f
+                renderItems.add((petX + petY) to {
+                    // Pet ground shadow
+                    val sh = cam.project(petX, petY, 0.02f)
+                    drawOval(Color(0x33000000), Offset(sh.x - scale * 0.18f, sh.y - scale * 0.09f), Size(scale * 0.36f, scale * 0.18f))
+                    // 3D Blocky Pet Cube
+                    drawPrism3D(cam, petX - 0.22f, petY - 0.22f, petZ, 0.44f, 0.44f, 0.40f, pet.color, hasStuds = true)
+                    // Ears
+                    drawPrism3D(cam, petX - 0.20f, petY - 0.10f, petZ + 0.40f, 0.12f, 0.12f, 0.12f, pet.color)
+                    drawPrism3D(cam, petX + 0.08f, petY - 0.10f, petZ + 0.40f, 0.12f, 0.12f, 0.12f, pet.color)
+                    // Eyes
+                    val e1 = cam.project(petX - 0.08f, petY + 0.23f, petZ + 0.24f)
+                    val e2 = cam.project(petX + 0.08f, petY + 0.23f, petZ + 0.24f)
+                    drawCircle(Color(0xFF0F172A), scale * 0.055f, e1)
+                    drawCircle(Color(0xFF0F172A), scale * 0.055f, e2)
+                })
+            }
+
+            // 3D Poko Avatar
+            renderItems.add((px + py) to {
+                drawRobloxCharacter3D(
+                    cam = cam,
+                    wx = px,
+                    wy = py,
+                    wz = pz,
+                    groundZ = 0f,
+                    walkPhase = walkPhase,
+                    isMoving = hypot(joyX, joyY) > 0.1f,
+                    outfitColor = outfitColor,
+                    accessory = equippedAccessory,
+                    animTime = animTime
+                )
+            })
+
+            renderItems.sortedBy { it.first }.forEach { (_, drawFn) -> drawFn() }
         }
 
-        // Orbiting Pet Meadow Preview Canvas
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        // Top HUD + Target Crystal Health Bar
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(144.dp)
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(Color(0xFFBBF7D0), Color(0xFF86EFAC))))
-                ) {
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    // Poko center
-                    drawCircle(Color(0xFF1E293B), 28f, Offset(cx, cy))
-                    drawCircle(Color.White, 22f, Offset(cx, cy))
-                    drawCircle(Color(0xFF1E293B), 4.5f, Offset(cx - 7f, cy - 3f))
-                    drawCircle(Color(0xFF1E293B), 4.5f, Offset(cx + 7f, cy - 3f))
-
-                    // Orbiting equipped pets (up to 4)
-                    val active = ownedPets.sortedByDescending { it.power }.take(4)
-                    active.forEachIndexed { idx, pet ->
-                        val angle = animTime * 1.9f + idx * (2f * Math.PI.toFloat() / active.size)
-                        val px = cx + cos(angle) * 74f
-                        val py = cy + sin(angle) * 40f
-                        drawRoundRect(
-                            color = pet.color,
-                            topLeft = Offset(px - 15f, py - 15f),
-                            size = Size(30f, 30f),
-                            cornerRadius = CornerRadius(10f, 10f)
-                        )
-                        drawCircle(Color(0xFF0F172A), 3f, Offset(px - 5f, py - 3f))
-                        drawCircle(Color(0xFF0F172A), 3f, Offset(px + 5f, py - 3f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(shape = CircleShape, color = Color.White, shadowElevation = 4.dp) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("pets_back_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                     }
                 }
+
+                Surface(shape = RoundedCornerShape(20.dp), color = BloxBlue, shadowElevation = 4.dp) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Diamond, contentDescription = null, tint = Color(0xFF67E8F9), modifier = Modifier.size(20.dp))
+                        Text("$gems Permata", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+
+                Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 4.dp) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Pets, contentDescription = null, tint = GrapePurple, modifier = Modifier.size(18.dp))
+                        Text("ATK $teamPower", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Target Crystal HP Strip + Status Banner
+            if (targetNode != null) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xCCFFFFFF),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(8.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xECFFFFFF),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = lastHatchedText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF0F172A),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Target Terdekat: ${targetNode.title}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0F172A)
+                            )
+                            Text(
+                                text = "HP ${targetNode.hp}/${targetNode.maxHp} (+${targetNode.rewardGems} 💎)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BloxBlue,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (targetNode.hp.toFloat() / targetNode.maxHp.toFloat()).coerceIn(0f, 1f) },
+                            color = targetNode.color,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF475569)
+                        )
+                    }
                 }
             }
         }
 
-        // Breakable Chests / Crystals Grid (2x2)
-        Text("Ketuk Target untuk Hancurkan!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            nodes.chunked(2).forEach { rowPair ->
+        // Bottom Controls: Hatchery + Owned Pets + 360° Joystick + Attack/Jump
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Owned Pets + Quick Hatch Bar
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp)
+            ) {
+                item {
+                    Button(
+                        onClick = { hatchEgg(40, meadowPets) },
+                        enabled = gems >= 40,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("hatch_meadow_egg")
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Telur Rumput 40💎", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+                item {
+                    Button(
+                        onClick = { hatchEgg(120, crystalPets) },
+                        enabled = gems >= 120,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GrapePurple),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("hatch_crystal_egg")
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Telur Kristal 120💎", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+                items(ownedPets) { pet ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xEEFFFFFF),
+                        shadowElevation = 2.dp
+                    ) {
+                        Text(
+                            text = "${pet.name} (${pet.power})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF0F172A),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                VirtualAnalogJoystick(
+                    onMove = { x, y -> joyX = x; joyY = y }
+                )
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    rowPair.forEach { node ->
-                        val idx = nodes.indexOfFirst { it.id == node.id }
-                        Card(
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("pet_node_${node.id}")
-                                .clickable { if (idx >= 0) hitNode(idx) }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = node.color.copy(alpha = 0.22f),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.Diamond, contentDescription = null, tint = node.color, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                    Text("+${node.rewardGems} 💎", style = MaterialTheme.typography.labelMedium, color = BloxBlue, fontWeight = FontWeight.Bold)
-                                }
-                                Text(node.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                                LinearProgressIndicator(
-                                    progress = { (node.hp.toFloat() / node.maxHp.toFloat()).coerceIn(0f, 1f) },
-                                    color = node.color,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                )
-                                Text("HP ${node.hp}/${node.maxHp}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(
+                        onClick = { hitNode(nearestIdx) },
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (nearestDist < 2.6f) Color(0xFFF59E0B) else BloxBlue
+                        ),
+                        modifier = Modifier
+                            .height(64.dp)
+                            .testTag("pet_node_${targetNode?.id ?: 1}")
+                    ) {
+                        Icon(Icons.Rounded.Pets, contentDescription = null, tint = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                        Text("SERANG!", fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = BambooGreen,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .pointerInput(Unit) {
+                                detectTapGestures(onPress = { jumpQueued = true })
                             }
+                            .testTag("pets_jump_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(32.dp))
                         }
                     }
-                }
-            }
-        }
-
-        // Egg Hatchery Shop
-        Text("Toko Telur Pet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = { hatchEgg(40, meadowPets) },
-                enabled = gems >= 40,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp)
-                    .testTag("hatch_meadow_egg")
-            ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Telur Rumput\n40 💎", style = MaterialTheme.typography.labelMedium)
-            }
-            Button(
-                onClick = { hatchEgg(120, crystalPets) },
-                enabled = gems >= 120,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GrapePurple),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp)
-                    .testTag("hatch_crystal_egg")
-            ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Telur Kristal\n120 💎", style = MaterialTheme.typography.labelMedium)
-            }
-        }
-
-        // Owned Pets Strip
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 4.dp)
-        ) {
-            items(ownedPets) { pet ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = pet.color.copy(alpha = 0.16f)
-                ) {
-                    Text(
-                        text = "${pet.name} (ATK ${pet.power})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF0F172A),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
                 }
             }
         }
@@ -428,9 +600,9 @@ fun PetSimulatorGameScreen(
 
     if (isCompleted) {
         CelebrationOverlay(
-            title = "Kolektor Pet Kristal!",
-            subtitle = "Tim pet-mu menghancurkan Permata Raja dengan total ${ownedPets.size} teman hewan!",
-            starsEarned = 4,
+            title = "Kolektor Pet Kristal 3D!",
+            subtitle = "Tim pet 3D-mu menghancurkan Permata Raja dengan total ${ownedPets.size} teman hewan!",
+            starsEarned = 5,
             unlockedSticker = PandaSticker.PET_MASTER,
             equippedAccessory = equippedAccessory,
             onPlayAgain = { resetPetsGame() },

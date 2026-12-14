@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,8 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Warning
@@ -41,116 +38,103 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.GameZone
+import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
+import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
-import com.example.ui.components.drawStar
+import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawPrism3D
+import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.theme.BambooGreen
-import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
-import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.random.Random
 
-private data class FallingMeteor(
-    val x: Float,
-    var y: Float,
-    val radius: Float = 24f,
-    val speed: Float = 260f
-)
+private data class TowerBlock3D(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float, val color: Color)
+private data class Meteor3D(val wx: Float, val wy: Float, var wz: Float)
 
 @Composable
 fun DisasterSurvivalGameScreen(
     equippedAccessory: PandaAccessory,
+    outfitColor: OutfitColor = OutfitColor.OCEAN,
     hapticsEnabled: Boolean,
     onGameCompleted: (GameZone, String, Long, PandaSticker?) -> Unit,
     onBack: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
 
-    // Normalized world space: 600 wide x 720 tall
-    val platforms = remember {
+    // 3D Multi-tier Rescue Tower on a 9x9 Island
+    val towerBlocks = remember {
         listOf(
-            Triple(0f, 560f, 600f),      // Ground island
-            Triple(70f, 445f, 160f),     // Left tier 1
-            Triple(370f, 445f, 160f),    // Right tier 1
-            Triple(185f, 330f, 230f),    // Tower tier 2
-            Triple(230f, 215f, 140f)     // High roof safe spot
+            // Step 1, Step 2, High Safe Roof
+            TowerBlock3D(-2.6f, -2.6f, 0f, 1.8f, 1.8f, 0.7f, Color(0xFFF59E0B)),
+            TowerBlock3D(-1.0f, -2.6f, 0f, 1.8f, 1.8f, 1.4f, Color(0xFFD97706)),
+            TowerBlock3D(0.6f, -2.6f, 0f, 2.2f, 2.2f, 2.1f, Color(0xFFB45309))
         )
     }
 
     var sessionId by remember { mutableIntStateOf(0) }
-    var wave by remember { mutableIntStateOf(1) } // 1: Meteor, 2: Banjir Naik, 3: Angin Topan & Bintang
+    var wave by remember { mutableIntStateOf(1) } // 1: Meteor, 2: Banjir Naik, 3: Angin Topan
     var waveTimer by remember { mutableFloatStateOf(10f) }
     var lives by remember { mutableIntStateOf(3) }
-    var invulnTimer by remember { mutableFloatStateOf(0f) }
+    var invuln by remember { mutableFloatStateOf(0f) }
 
-    var playerX by remember { mutableFloatStateOf(300f) }
-    var playerY by remember { mutableFloatStateOf(505f) }
-    var velY by remember { mutableFloatStateOf(0f) }
-    var isGrounded by remember { mutableStateOf(true) }
+    var pX by remember { mutableFloatStateOf(0f) }
+    var pY by remember { mutableFloatStateOf(1.8f) }
+    var pZ by remember { mutableFloatStateOf(0f) }
+    var velZ by remember { mutableFloatStateOf(0f) }
+    var grounded by remember { mutableStateOf(true) }
+    var groundBelowZ by remember { mutableFloatStateOf(0f) }
 
-    var moveLeft by remember { mutableStateOf(false) }
-    var moveRight by remember { mutableStateOf(false) }
+    var joyX by remember { mutableFloatStateOf(0f) }
+    var joyY by remember { mutableFloatStateOf(0f) }
     var jumpQueued by remember { mutableStateOf(false) }
+    var walkPhase by remember { mutableFloatStateOf(0f) }
+    var animTime by remember { mutableFloatStateOf(0f) }
 
-    val meteors = remember { mutableStateListOf<FallingMeteor>() }
-    var floodY by remember { mutableFloatStateOf(660f) }
+    val meteors = remember { mutableStateListOf<Meteor3D>() }
+    var floodHeight by remember { mutableFloatStateOf(-0.2f) }
     var spawnAccum by remember { mutableFloatStateOf(0f) }
     var bonusStars by remember { mutableIntStateOf(0) }
-    var bonusStarPos by remember { mutableStateOf(Offset(295f, 175f)) }
+    var starPos by remember { mutableStateOf(Offset(1.6f, -1.5f)) }
 
     var isFinished by remember { mutableStateOf(false) }
     var didWinAll by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
 
     fun resetArena() {
-        wave = 1
-        waveTimer = 10f
-        lives = 3
-        invulnTimer = 0f
-        playerX = 300f
-        playerY = 505f
-        velY = 0f
-        isGrounded = true
-        meteors.clear()
-        floodY = 660f
-        bonusStars = 0
-        isFinished = false
-        didWinAll = false
-        rewardSent = false
+        wave = 1; waveTimer = 10f; lives = 3; invuln = 0f
+        pX = 0f; pY = 1.8f; pZ = 0f; velZ = 0f
+        meteors.clear(); floodHeight = -0.2f; bonusStars = 0
+        isFinished = false; didWinAll = false; rewardSent = false
         sessionId++
     }
 
     fun takeHit() {
-        if (invulnTimer > 0f || isFinished) return
+        if (invuln > 0f || isFinished) return
         lives -= 1
-        invulnTimer = 1.4f
+        invuln = 1.4f
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if (lives <= 0) {
             isFinished = true
             didWinAll = false
             if (!rewardSent) {
                 rewardSent = true
-                onGameCompleted(
-                    GameZone.DISASTER,
-                    "Bertahan hingga Gelombang $wave",
-                    (wave + 1).toLong().coerceIn(2L, 4L),
-                    null
-                )
+                onGameCompleted(GameZone.DISASTER, "Bertahan 3D Gelombang $wave", (wave + 1).toLong().coerceIn(2L, 4L), null)
             }
         }
     }
@@ -166,8 +150,8 @@ fun DisasterSurvivalGameScreen(
                 }
                 val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
                 lastNanos = nanos
-
-                if (invulnTimer > 0f) invulnTimer = (invulnTimer - dt).coerceAtLeast(0f)
+                animTime += dt
+                if (invuln > 0f) invuln = (invuln - dt).coerceAtLeast(0f)
 
                 waveTimer -= dt
                 if (waveTimer <= 0f) {
@@ -180,95 +164,85 @@ fun DisasterSurvivalGameScreen(
                         didWinAll = true
                         if (!rewardSent) {
                             rewardSent = true
-                            val totalStars = (5 + if (bonusStars >= 2) 1 else 0).toLong()
-                            onGameCompleted(
-                                GameZone.DISASTER,
-                                "Selamat dari 3 Bencana!",
-                                totalStars,
-                                PandaSticker.DISASTER_HERO
-                            )
+                            val stars = (5 + if (bonusStars >= 2) 1 else 0).toLong()
+                            onGameCompleted(GameZone.DISASTER, "Selamat Bencana Pulau 3D!", stars, PandaSticker.DISASTER_HERO)
                         }
                         return@withFrameNanos
                     }
                 }
 
-                // Movement & Cyclone push in Wave 3
-                val windPush = if (wave == 3) 48f else 0f
-                val moveDir = (if (moveRight) 1f else 0f) - (if (moveLeft) 1f else 0f)
-                playerX = (playerX + (moveDir * 270f + windPush) * dt).coerceIn(24f, 576f)
+                // Movement + cyclone wind in Wave 3
+                val wind = if (wave == 3) 0.75f else 0f
+                val vx = (joyX + joyY) * 3.3f + wind
+                val vy = (-joyX + joyY) * 3.3f
+                if (hypot(vx, vy) > 0.15f) {
+                    walkPhase += dt * 11f
+                    pX = (pX + vx * dt).coerceIn(-3.9f, 3.9f)
+                    pY = (pY + vy * dt).coerceIn(-3.9f, 3.9f)
+                }
 
-                if (jumpQueued && isGrounded) {
-                    velY = -610f
-                    isGrounded = false
+                if (jumpQueued && grounded) {
+                    velZ = 6.9f
+                    grounded = false
                     jumpQueued = false
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
                     jumpQueued = false
                 }
 
-                val prevBottom = playerY + 46f
-                velY = (velY + 1350f * dt).coerceAtMost(850f)
-                playerY += velY * dt
-                val newBottom = playerY + 46f
-
-                isGrounded = false
-                for ((px, py, pw) in platforms) {
-                    if (playerX + 18f > px && playerX - 18f < px + pw && velY >= 0f && prevBottom <= py + 16f && newBottom >= py) {
-                        playerY = py - 46f
-                        velY = 0f
-                        isGrounded = true
+                // Height collision against 3D tower steps + island floor (0f)
+                var supportTop = 0f
+                for (b in towerBlocks) {
+                    if (pX >= b.x - 0.25f && pX <= b.x + b.w + 0.25f && pY >= b.y - 0.25f && pY <= b.y + b.d + 0.25f) {
+                        val top = b.z + b.h
+                        if (pZ >= top - 0.45f && top > supportTop) supportTop = top
                     }
                 }
-
-                // Wave-specific hazards
-                when (wave) {
-                    1, 3 -> {
-                        spawnAccum += dt
-                        val interval = if (wave == 1) 0.72f else 0.65f
-                        if (spawnAccum >= interval) {
-                            spawnAccum = 0f
-                            meteors.add(
-                                FallingMeteor(
-                                    x = Random.nextFloat() * 520f + 40f,
-                                    y = -30f,
-                                    speed = if (wave == 1) 275f else 315f
-                                )
-                            )
-                        }
-                    }
+                groundBelowZ = supportTop
+                velZ -= 16.5f * dt
+                pZ += velZ * dt
+                if (pZ <= supportTop) {
+                    pZ = supportTop
+                    velZ = 0f
+                    grounded = true
+                } else {
+                    grounded = false
                 }
 
+                // Wave hazards
+                if (wave == 1 || wave == 3) {
+                    spawnAccum += dt
+                    val interval = if (wave == 1) 0.65f else 0.55f
+                    if (spawnAccum >= interval) {
+                        spawnAccum = 0f
+                        meteors.add(Meteor3D(Random.nextFloat() * 7.2f - 3.6f, Random.nextFloat() * 7.2f - 3.6f, 6.2f))
+                    }
+                }
                 val mIter = meteors.listIterator()
                 while (mIter.hasNext()) {
                     val m = mIter.next()
-                    m.y += m.speed * dt
-                    val hitPlayer = abs(m.x - playerX) < (m.radius + 16f) && abs(m.y - (playerY + 23f)) < (m.radius + 18f)
-                    if (hitPlayer) {
-                        mIter.remove()
-                        takeHit()
-                    } else if (m.y > 600f) {
+                    m.wz -= 4.2f * dt
+                    if (m.wz <= 0.2f) {
+                        if (hypot(pX - m.wx, pY - m.wy) < 1.05f && pZ < 1.2f) {
+                            takeHit()
+                        }
                         mIter.remove()
                     }
                 }
 
-                // Wave 2: Flood rises up to y = 395 (player must climb!)
-                floodY = if (wave == 2) {
-                    val progress = (10f - waveTimer) / 10f
-                    640f - progress * 255f
+                floodHeight = if (wave == 2) {
+                    val p = (10f - waveTimer) / 10f
+                    -0.1f + p * 1.55f
                 } else {
-                    (floodY + 200f * dt).coerceAtMost(660f)
+                    (floodHeight - 1.5f * dt).coerceAtLeast(-0.2f)
                 }
-                if (wave == 2 && playerY + 42f > floodY) {
+                if (wave == 2 && pZ + 0.35f < floodHeight) {
                     takeHit()
                 }
 
-                // Collectible bonus star
-                if (abs(playerX - bonusStarPos.x) < 32f && abs((playerY + 23f) - bonusStarPos.y) < 32f) {
+                if (hypot(pX - starPos.x, pY - starPos.y) < 0.85f) {
                     bonusStars += 1
-                    bonusStarPos = Offset(
-                        Random.nextFloat() * 440f + 80f,
-                        listOf(175f, 285f, 400f).random()
-                    )
+                    starPos = Offset(Random.nextFloat() * 6f - 3f, Random.nextFloat() * 6f - 3f)
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
@@ -276,86 +250,80 @@ fun DisasterSurvivalGameScreen(
     }
 
     val waveTitle = when (wave) {
-        1 -> "Gelombang 1: Hujan Meteor!"
+        1 -> "Gelombang 1: Hujan Meteor 3D!"
         2 -> "Gelombang 2: Banjir Naik! Panjat Menara!"
-        else -> "Gelombang 3: Angin Topan & Meteor!"
+        else -> "Gelombang 3: Badai Topan & Meteor!"
     }
-
     val skyColors = when (wave) {
         1 -> listOf(Color(0xFF4C1D95), Color(0xFF7C3AED), Color(0xFFFDE68A))
         2 -> listOf(Color(0xFF1E3A8A), Color(0xFF0284C7), Color(0xFFBAE6FD))
         else -> listOf(Color(0xFF334155), Color(0xFF475569), Color(0xFFCBD5E1))
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(skyColors))
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(skyColors))) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val scaleX = size.width / 600f
-            val scaleY = size.height / 720f
+            val scale = minOf(size.width, size.height) * 0.095f
+            val cam = Camera3D(pX * 0.65f, pY * 0.65f, pZ * 0.4f, size.width * 0.5f, size.height * 0.56f, scale)
 
-            // Platforms (Tower Island)
-            platforms.forEachIndexed { idx, (px, py, pw) ->
-                val col = if (idx == 0) Color(0xFF22C55E) else Color(0xFFD97706)
-                drawRoundRect(
-                    color = col,
-                    topLeft = Offset(px * scaleX, py * scaleY),
-                    size = Size(pw * scaleX, 24f * scaleY),
-                    cornerRadius = CornerRadius(10f, 10f)
-                )
+            // 9x9 Island base
+            for (gx in -4..4) {
+                for (gy in -4..4) {
+                    val col = if ((gx + gy) % 2 == 0) Color(0xFF22C55E) else Color(0xFF4ADE80)
+                    drawPrism3D(cam, gx - 0.5f, gy - 0.5f, -0.45f, 0.98f, 0.98f, 0.45f, col, hasStuds = true)
+                }
             }
 
-            // Bonus collectible star
-            drawStar(Offset(bonusStarPos.x * scaleX, bonusStarPos.y * scaleY), 18f * scaleX, StarYellow)
-
-            // Meteors
+            // Meteor Ground Target Shadows
             meteors.forEach { m ->
-                drawCircle(Color(0x66EF4444), m.radius * 1.35f * scaleX, Offset(m.x * scaleX, m.y * scaleY))
-                drawCircle(LavaRed, m.radius * scaleX, Offset(m.x * scaleX, m.y * scaleY))
+                val target = cam.project(m.wx, m.wy, 0.04f)
+                drawCircle(LavaRed.copy(alpha = 0.40f), scale * 0.62f, target)
+                drawCircle(LavaRed, scale * 0.62f, target, style = Stroke(width = 3f))
             }
 
-            // Blocky Poko Player
-            if (invulnTimer <= 0f || ((invulnTimer * 10).toInt() % 2 == 0)) {
-                val sx = playerX * scaleX
-                val sy = playerY * scaleY
-                drawRoundRect(
-                    color = BloxBlue,
-                    topLeft = Offset(sx - 16f * scaleX, sy + 22f * scaleY),
-                    size = Size(32f * scaleX, 24f * scaleY),
-                    cornerRadius = CornerRadius(6f, 6f)
-                )
-                drawRoundRect(
-                    color = Color.White,
-                    topLeft = Offset(sx - 18f * scaleX, sy),
-                    size = Size(36f * scaleX, 26f * scaleY),
-                    cornerRadius = CornerRadius(8f, 8f)
-                )
-                drawRoundRect(
-                    color = Color(0xFF0F172A),
-                    topLeft = Offset(sx - 18f * scaleX, sy),
-                    size = Size(36f * scaleX, 26f * scaleY),
-                    cornerRadius = CornerRadius(8f, 8f),
-                    style = Stroke(width = 2.5f)
-                )
-                drawCircle(Color(0xFF0F172A), 6f * scaleX, Offset(sx - 12f * scaleX, sy - 2f * scaleY))
-                drawCircle(Color(0xFF0F172A), 6f * scaleX, Offset(sx + 12f * scaleX, sy - 2f * scaleY))
-                drawCircle(Color(0xFF0F172A), 4f * scaleX, Offset(sx - 6f * scaleX, sy + 12f * scaleY))
-                drawCircle(Color(0xFF0F172A), 4f * scaleX, Offset(sx + 6f * scaleX, sy + 12f * scaleY))
+            val drawables = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
+            towerBlocks.forEach { b ->
+                drawables.add((b.x + b.w * 0.5f + b.y + b.d * 0.5f) to {
+                    drawPrism3D(cam, b.x, b.y, b.z, b.w, b.d, b.h, b.color, hasStuds = true)
+                })
             }
 
-            // Rising Flood Water
-            if (floodY < 650f) {
-                drawRect(
-                    color = Color(0xAA06B6D4),
-                    topLeft = Offset(0f, floodY * scaleY),
-                    size = Size(size.width, size.height - floodY * scaleY)
+            drawables.add((starPos.x + starPos.y) to {
+                drawFloatingStar3D(cam, starPos.x, starPos.y, 0.55f, 0f, animTime)
+            })
+
+            meteors.forEach { m ->
+                drawables.add((m.wx + m.wy + m.wz * 0.1f) to {
+                    drawPrism3D(cam, m.wx - 0.35f, m.wy - 0.35f, m.wz, 0.7f, 0.7f, 0.7f, LavaRed, glowAlpha = 0.35f)
+                })
+            }
+
+            if (invuln <= 0f || ((invuln * 10).toInt() % 2 == 0)) {
+                val isMoving = hypot(joyX, joyY) > 0.1f
+                drawables.add((pX + pY + pZ * 0.1f + 0.05f) to {
+                    drawRobloxCharacter3D(cam, pX, pY, pZ, groundBelowZ, walkPhase, isMoving, outfitColor, equippedAccessory, animTime)
+                })
+            }
+
+            drawables.sortedBy { it.first }.forEach { (_, fn) -> fn() }
+
+            // Translucent 3D Flood Water overlay during Wave 2
+            if (floodHeight > 0.02f) {
+                drawPrism3D(
+                    cam = cam,
+                    x = -4.5f,
+                    y = -4.5f,
+                    z = 0.01f,
+                    w = 9.0f,
+                    d = 9.0f,
+                    h = floodHeight,
+                    topColor = Color(0x8806B6D4),
+                    leftColor = Color(0x880284C7),
+                    rightColor = Color(0x880369A1)
                 )
             }
         }
 
-        // Top HUD & Disaster Alert Banner
+        // Top HUD
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -363,107 +331,50 @@ fun DisasterSurvivalGameScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("disaster_back_button")
-                    ) {
+                    IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize().testTag("disaster_back_button")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                     }
                 }
-
                 Surface(shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         repeat(3) { idx ->
-                            Icon(
-                                imageVector = Icons.Rounded.Favorite,
-                                contentDescription = null,
-                                tint = if (idx < lives) LavaRed else Color(0xFFCBD5E1),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = if (idx < lives) LavaRed else Color(0xFFCBD5E1), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
-
                 Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF0F172A), shadowElevation = 3.dp) {
-                    Text(
-                        text = "${waveTimer.toInt() + 1} dtk",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = StarYellow,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
+                    Text("${waveTimer.toInt() + 1} dtk", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StarYellow, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                 }
             }
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = LavaRed.copy(alpha = 0.92f),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            Surface(shape = RoundedCornerShape(16.dp), color = LavaRed.copy(alpha = 0.92f), modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Text(waveTitle, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
 
-        // Bottom Controls
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 22.dp),
+                .padding(horizontal = 18.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Bottom
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                DisasterHoldButton(
-                    isPressed = moveLeft,
-                    onPressedChange = { moveLeft = it },
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    description = "Kiri",
-                    modifier = Modifier.testTag("disaster_left_btn")
-                )
-                DisasterHoldButton(
-                    isPressed = moveRight,
-                    onPressedChange = { moveRight = it },
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    description = "Kanan",
-                    modifier = Modifier.testTag("disaster_right_btn")
-                )
-            }
+            VirtualAnalogJoystick(onMove = { x, y -> joyX = x; joyY = y })
 
             Surface(
                 shape = CircleShape,
                 color = BambooGreen,
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .size(76.dp)
-                    .clip(CircleShape)
-                    .pointerInput(Unit) { detectTapGestures(onPress = { jumpQueued = true }) }
-                    .testTag("disaster_jump_btn")
+                shadowElevation = 8.dp,
+                onClick = { jumpQueued = true },
+                modifier = Modifier.size(76.dp).clip(CircleShape).testTag("disaster_jump_btn")
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
+                Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
                     Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
                 }
@@ -473,44 +384,13 @@ fun DisasterSurvivalGameScreen(
 
     if (isFinished) {
         CelebrationOverlay(
-            title = if (didWinAll) "Pahlawan Bertahan Bencana!" else "Usaha Hebat!",
-            subtitle = if (didWinAll) "Kamu lolos dari Hujan Meteor, Banjir, dan Angin Topan!" else "Kamu bertahan hingga Gelombang $wave!",
+            title = if (didWinAll) "Pahlawan Pulau 3D!" else "Usaha Hebat!",
+            subtitle = if (didWinAll) "Kamu lolos dari Hujan Meteor 3D, Banjir Menara, dan Badai Topan!" else "Kamu bertahan hingga Gelombang $wave!",
             starsEarned = if (didWinAll) (5 + if (bonusStars >= 2) 1 else 0) else (wave + 1).coerceIn(2, 4),
             unlockedSticker = if (didWinAll) PandaSticker.DISASTER_HERO else null,
             equippedAccessory = equippedAccessory,
             onPlayAgain = { resetArena() },
             onBackHome = onBack
         )
-    }
-}
-
-@Composable
-private fun DisasterHoldButton(
-    isPressed: Boolean,
-    onPressedChange: (Boolean) -> Unit,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = CircleShape,
-        color = if (isPressed) BloxBlue else Color.White.copy(alpha = 0.90f),
-        shadowElevation = 6.dp,
-        modifier = modifier
-            .size(68.dp)
-            .clip(CircleShape)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        onPressedChange(true)
-                        tryAwaitRelease()
-                        onPressedChange(false)
-                    }
-                )
-            }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, tint = if (isPressed) Color.White else Color(0xFF0F172A), modifier = Modifier.size(36.dp))
-        }
     }
 }

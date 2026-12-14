@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
@@ -41,9 +39,11 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,15 +76,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.AppUpdateChecker
 import com.example.data.AvatarStyle
 import com.example.data.GameRecord
 import com.example.data.GameZone
@@ -91,12 +93,12 @@ import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.data.PlayerProgress
+import com.example.data.ReleaseUpdateInfo
 import com.example.data.WorldCategory
 import com.example.ui.components.PandaAvatarCanvas
 import com.example.ui.components.WorldCoverArtwork
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
-import com.example.ui.theme.BloxBlueSoft
 import com.example.ui.theme.GrapePurple
 import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.StarYellow
@@ -106,7 +108,7 @@ private enum class HubTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    HOME("Beranda", Icons.Rounded.Home, Icons.Outlined.Home),
+    PLAZA("Lobi 3D", Icons.Rounded.Public, Icons.Outlined.Home),
     DISCOVER("Jelajah", Icons.Rounded.Explore, Icons.Outlined.Explore),
     AVATAR("Avatar", Icons.Rounded.Face, Icons.Outlined.Face),
     PROFILE("Profil", Icons.Rounded.Person, Icons.Outlined.Person)
@@ -123,11 +125,17 @@ fun HomeWorldScreen(
     onSelectAccessory: (PandaAccessory) -> Unit,
     onUpdateAppearance: (AvatarStyle, OutfitColor) -> Unit
 ) {
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var activeTab by rememberSaveable { mutableStateOf(HubTab.HOME) }
+    var activeTab by rememberSaveable { mutableStateOf(HubTab.PLAZA) }
     var selectedCategory by rememberSaveable { mutableStateOf(WorldCategory.ALL) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var previewZone by remember { mutableStateOf<GameZone?>(null) }
+    var availableUpdate by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        availableUpdate = AppUpdateChecker.checkForUpdate()
+    }
 
     val equipped = PandaAccessory.fromId(progress.equippedAccessory)
     val avatarStyle = AvatarStyle.fromId(progress.avatarStyle)
@@ -145,7 +153,6 @@ fun HomeWorldScreen(
 
         val bodyContent: @Composable (Modifier) -> Unit = { contentMod ->
             Column(modifier = contentMod) {
-                // Roblox-style persistent top bar
                 HubTopHeader(
                     stars = progress.stars,
                     onSearchClick = {
@@ -162,39 +169,70 @@ fun HomeWorldScreen(
                     }
                 )
 
+                val updateInfo = availableUpdate
+                if (updateInfo != null) {
+                    Surface(
+                        color = BloxBlue,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "Update ${updateInfo.latestTag} tersedia!",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White
+                                )
+                            }
+                            Button(
+                                onClick = { AppUpdateChecker.openUpdateDownload(context, updateInfo) },
+                                colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text("Unduh", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                            }
+                        }
+                    }
+                }
+
                 when (activeTab) {
-                    HubTab.HOME -> {
-                        HomeFeedTab(
+                    HubTab.PLAZA -> {
+                        LobbyPlaza3DBody(
                             progress = progress,
-                            equipped = equipped,
-                            avatarStyle = avatarStyle,
-                            outfitColor = outfitColor,
-                            recentRecords = recentRecords,
-                            selectedCategory = selectedCategory,
-                            columns = columns,
-                            onSelectCategory = {
-                                triggerHaptic()
-                                selectedCategory = it
-                            },
-                            onOpenAvatarTab = {
-                                triggerHaptic()
-                                activeTab = HubTab.AVATAR
-                            },
-                            onPreviewZone = { zone ->
-                                triggerHaptic()
-                                previewZone = zone
-                            },
-                            onPlayZoneNow = { zone ->
+                            onEnterZone = { zone ->
                                 triggerHaptic()
                                 onOpenZone(zone)
-                            }
+                            },
+                            onOpenCatalog = {
+                                triggerHaptic()
+                                activeTab = HubTab.DISCOVER
+                            },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
 
                     HubTab.DISCOVER -> {
                         DiscoverWorldsTab(
                             searchQuery = searchQuery,
+                            selectedCategory = selectedCategory,
+                            columns = columns,
+                            recentRecords = recentRecords,
                             onSearchChange = { searchQuery = it },
+                            onSelectCategory = {
+                                triggerHaptic()
+                                selectedCategory = it
+                            },
                             onPreviewZone = { zone ->
                                 triggerHaptic()
                                 previewZone = zone
@@ -307,7 +345,6 @@ fun HomeWorldScreen(
         }
     }
 
-    // Roblox-style Experience Detail Modal Bottom Sheet
     val zoneToPreview = previewZone
     if (zoneToPreview != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -328,7 +365,7 @@ fun HomeWorldScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(190.dp)
+                        .height(185.dp)
                         .clip(RoundedCornerShape(24.dp))
                 ) {
                     WorldCoverArtwork(zone = zoneToPreview, modifier = Modifier.fillMaxSize())
@@ -391,17 +428,9 @@ fun HomeWorldScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Cara Bermain",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Text("Cara Bermain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = zoneToPreview.howToPlay,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text(zoneToPreview.howToPlay, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -419,12 +448,7 @@ fun HomeWorldScreen(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "MAIN SEKARANG",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Text("MAIN SEKARANG", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
@@ -456,33 +480,16 @@ private fun HubTopHeader(
                 modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
             Column {
-                Text(
-                    text = "Dunia Panda",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "10 Dunia Game Seru",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Dunia Panda 3D", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                Text("Lobi 3D • 10 Dunia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             IconButton(
                 onClick = onSearchClick,
                 modifier = Modifier
@@ -505,18 +512,8 @@ private fun HubTopHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = "Jumlah bintang",
-                        tint = HoneyGold,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "${stars}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+                    Icon(Icons.Rounded.Star, contentDescription = "Jumlah bintang", tint = HoneyGold, modifier = Modifier.size(20.dp))
+                    Text("${stars}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
 
@@ -533,170 +530,91 @@ private fun HubTopHeader(
 }
 
 @Composable
-private fun HomeFeedTab(
-    progress: PlayerProgress,
-    equipped: PandaAccessory,
-    avatarStyle: AvatarStyle,
-    outfitColor: OutfitColor,
-    recentRecords: List<GameRecord>,
+private fun DiscoverWorldsTab(
+    searchQuery: String,
     selectedCategory: WorldCategory,
     columns: Int,
+    recentRecords: List<GameRecord>,
+    onSearchChange: (String) -> Unit,
     onSelectCategory: (WorldCategory) -> Unit,
-    onOpenAvatarTab: () -> Unit,
     onPreviewZone: (GameZone) -> Unit,
     onPlayZoneNow: (GameZone) -> Unit
 ) {
     val featuredZones = remember {
-        listOf(GameZone.OBBY, GameZone.TYCOON, GameZone.DISASTER, GameZone.PETS)
+        listOf(GameZone.OBBY, GameZone.TYCOON, GameZone.DISASTER, GameZone.PETS, GameZone.RACING, GameZone.SANDBOX)
     }
-    val filteredZones = remember(selectedCategory) {
-        if (selectedCategory == WorldCategory.ALL) GameZone.entries
-        else GameZone.entries.filter { it.category == selectedCategory }
+    val matching = remember(searchQuery, selectedCategory) {
+        val q = searchQuery.trim().lowercase()
+        GameZone.entries.filter { zone ->
+            val catOk = selectedCategory == WorldCategory.ALL || zone.category == selectedCategory
+            val qOk = q.isEmpty() ||
+                zone.title.lowercase().contains(q) ||
+                zone.subtitle.lowercase().contains(q) ||
+                zone.category.label.lowercase().contains(q)
+            catOk && qOk
+        }
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Player Hero Banner with Live Blocky Avatar
         item {
-            Card(
-                shape = RoundedCornerShape(26.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(BloxBlueSoft, Color(0xFFD3F9E6))
-                            )
-                        )
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(100.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Color.White.copy(alpha = 0.9f))
-                            .clickable(onClick = onOpenAvatarTab)
-                            .testTag("panda_avatar_hero"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        PandaAvatarCanvas(
-                            accessory = equipped,
-                            avatarStyle = avatarStyle,
-                            outfitColor = outfitColor,
-                            modifier = Modifier.size(92.dp)
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = BloxBlue
-                            ) {
-                                val level = 1 + (progress.completedGamesCount / 3).toInt()
-                                Text(
-                                    text = "Lv. $level",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                            Text(
-                                text = "${progress.unlockedStickers.size}/${PandaSticker.entries.size} Lencana",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF334155)
-                            )
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = { Text("Cari game: Obby 3D, Tycoon, Balap, Pet...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
                         }
-                        Text(
-                            text = "Hai, ${progress.pandaName}!",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color(0xFF0F172A),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.White.copy(alpha = 0.92f),
-                            modifier = Modifier
-                                .clickable(onClick = onOpenAvatarTab)
-                                .testTag("open_wardrobe_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(Icons.Rounded.Checkroom, contentDescription = null, tint = BloxBlue, modifier = Modifier.size(16.dp))
-                                Text("Ubah Avatar Blox", style = MaterialTheme.typography.labelMedium, color = Color(0xFF0F172A))
-                            }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discover_search_input")
+            )
+        }
+
+        if (searchQuery.isBlank() && selectedCategory == WorldCategory.ALL) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Dunia 3D Populer", style = MaterialTheme.typography.titleLarge)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(featuredZones, key = { it.id }) { zone ->
+                            FeaturedWorldCard(
+                                zone = zone,
+                                onCardClick = { onPreviewZone(zone) },
+                                onQuickPlay = { onPlayZoneNow(zone) }
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Featured Roblox-style Carousel
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Dunia Unggulan Populer",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(featuredZones, key = { it.id }) { zone ->
-                        FeaturedWorldCard(
-                            zone = zone,
-                            onCardClick = { onPreviewZone(zone) },
-                            onQuickPlay = { onPlayZoneNow(zone) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Continue Playing strip if user has game history
-        if (recentRecords.isNotEmpty()) {
+        if (recentRecords.isNotEmpty() && searchQuery.isBlank()) {
             val recentZones = recentRecords.map { GameZone.fromId(it.zoneId) }.distinct().take(5)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Lanjutkan Bermain",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Text("Lanjutkan Bermain", style = MaterialTheme.typography.titleLarge)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(recentZones, key = { it.id }) { zone ->
-                            CompactWorldTile(
-                                zone = zone,
-                                onClick = { onPreviewZone(zone) },
-                                modifier = Modifier.width(156.dp)
-                            )
+                            CompactWorldTile(zone = zone, onClick = { onPreviewZone(zone) }, modifier = Modifier.width(156.dp))
                         }
                     }
                 }
             }
         }
 
-        // Category Filter Chips
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Semua Dunia (${filteredZones.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Text("Semua Dunia (${matching.size})", style = MaterialTheme.typography.titleLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(WorldCategory.entries, key = { it.name }) { cat ->
                         FilterChip(
@@ -714,25 +632,14 @@ private fun HomeFeedTab(
             }
         }
 
-        // Responsive 2-column / 3-column Roblox-style Game Grid
-        items(filteredZones.chunked(columns)) { rowZones ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        items(matching.chunked(columns)) { rowZones ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 rowZones.forEach { zone ->
-                    CompactWorldTile(
-                        zone = zone,
-                        onClick = { onPreviewZone(zone) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    CompactWorldTile(zone = zone, onClick = { onPreviewZone(zone) }, modifier = Modifier.weight(1f))
                 }
-                repeat(columns - rowZones.size) {
-                    Spacer(Modifier.weight(1f))
-                }
+                repeat(columns - rowZones.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-
         item { Spacer(Modifier.height(12.dp)) }
     }
 }
@@ -753,70 +660,34 @@ private fun FeaturedWorldCard(
             .clickable(onClick = onCardClick)
     ) {
         Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(142.dp)
-            ) {
+            Box(modifier = Modifier.fillMaxWidth().height(142.dp)) {
                 WorldCoverArtwork(zone = zone, modifier = Modifier.fillMaxSize())
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = Color(0xCC0F172A),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                 ) {
-                    Text(
-                        text = zone.category.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Text(zone.category.label, style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = StarYellow,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(10.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
                 ) {
-                    Text(
-                        text = zone.rewardPreview,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF3E2800),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Text(zone.rewardPreview, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF3E2800), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
-
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = zone.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(zone.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(3.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "👍 ${zone.ratingPercent}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = BambooGreen
-                        )
-                        Text(
-                            text = "👥 ${zone.activePlayersLabel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("👍 ${zone.ratingPercent}%", style = MaterialTheme.typography.labelSmall, color = BambooGreen)
+                        Text("👥 ${zone.activePlayersLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -829,12 +700,7 @@ private fun FeaturedWorldCard(
                         .testTag("quick_play_${zone.id}")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Main ${zone.title}",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Main ${zone.title}", tint = Color.White, modifier = Modifier.size(26.dp))
                     }
                 }
             }
@@ -857,168 +723,25 @@ private fun CompactWorldTile(
             .clickable(onClick = onClick)
     ) {
         Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(114.dp)
-            ) {
+            Box(modifier = Modifier.fillMaxWidth().height(114.dp)) {
                 WorldCoverArtwork(zone = zone, modifier = Modifier.fillMaxSize())
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = Color(0xBB0F172A),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp)
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                 ) {
-                    Text(
-                        text = zone.category.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
+                    Text(zone.category.label, style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
                 }
             }
             Column(modifier = Modifier.padding(11.dp)) {
-                Text(
-                    text = zone.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Text(zone.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(3.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "👍 ${zone.ratingPercent}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BambooGreen
-                    )
-                    Text(
-                        text = zone.rewardPreview,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HoneyGold
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("👍 ${zone.ratingPercent}%", style = MaterialTheme.typography.labelSmall, color = BambooGreen)
+                    Text(zone.rewardPreview, style = MaterialTheme.typography.labelSmall, color = HoneyGold)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun DiscoverWorldsTab(
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
-    onPreviewZone: (GameZone) -> Unit,
-    onPlayZoneNow: (GameZone) -> Unit
-) {
-    val matching = remember(searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) GameZone.entries
-        else GameZone.entries.filter {
-            it.title.lowercase().contains(q) ||
-                it.subtitle.lowercase().contains(q) ||
-                it.category.label.lowercase().contains(q)
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Cari game: Obby, Tycoon, Balap, Pet...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("discover_search_input")
-            )
-        }
-
-        if (searchQuery.isNotBlank()) {
-            item {
-                Text(
-                    text = "Hasil Pencarian (${matching.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-            if (matching.isEmpty()) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("Dunia tidak ditemukan", style = MaterialTheme.typography.titleMedium)
-                            Text("Coba kata kunci lain seperti Obby, Boba, Pet, atau Kart.", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            } else {
-                items(matching.chunked(2)) { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        pair.forEach { zone ->
-                            CompactWorldTile(
-                                zone = zone,
-                                onClick = { onPreviewZone(zone) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        } else {
-            val sections = listOf(
-                "🔥 Paling Sering Dimainkan" to listOf(GameZone.OBBY, GameZone.TYCOON, GameZone.PETS, GameZone.DISASTER),
-                "⚡ Aksi Cepat & Tantangan" to listOf(GameZone.RACING, GameZone.DISASTER, GameZone.OBBY),
-                "🛠️ Kreasi & Bangun Dunia" to listOf(GameZone.SANDBOX, GameZone.COLORING),
-                "🧁 Roleplay & Edukasi Anak" to listOf(GameZone.KITCHEN, GameZone.CLINIC, GameZone.MARKET)
-            )
-            items(sections) { (header, zones) ->
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = header,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(zones, key = { header + it.id }) { zone ->
-                            FeaturedWorldCard(
-                                zone = zone,
-                                onCardClick = { onPreviewZone(zone) },
-                                onQuickPlay = { onPlayZoneNow(zone) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
@@ -1057,23 +780,13 @@ private fun ProfileOverviewTab(
                         modifier = Modifier.size(120.dp)
                     )
                     Text(progress.pandaName, style = MaterialTheme.typography.headlineSmall)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatBadgeBox("${progress.stars}", "Bintang", HoneyGold, Modifier.weight(1f))
                         StatBadgeBox("${progress.completedGamesCount}", "Main", BloxBlue, Modifier.weight(1f))
                         StatBadgeBox("${progress.unlockedStickers.size}/${PandaSticker.entries.size}", "Lencana", GrapePurple, Modifier.weight(1f))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onOpenWardrobe,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onOpenWardrobe, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
                             Text("Lemari & Lencana")
                         }
                         Button(
@@ -1089,30 +802,19 @@ private fun ProfileOverviewTab(
             }
         }
 
-        item {
-            Text(
-                text = "Riwayat Kemenangan Terbaru",
-                style = MaterialTheme.typography.titleLarge
-            )
-        }
+        item { Text("Riwayat Kemenangan Terbaru", style = MaterialTheme.typography.titleLarge) }
 
         if (recentRecords.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text("Belum ada medali permainan", style = MaterialTheme.typography.titleMedium)
-                        Text("Mainkan salah satu dari 10 dunia untuk mulai mengoleksi medali!", style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = { onPlayZone(GameZone.OBBY) }) {
-                            Text("Coba Obby Pelangi")
-                        }
+                        Text("Masuki salah satu portal di Lobi 3D untuk bermain!", style = MaterialTheme.typography.bodyMedium)
+                        Button(onClick = { onPlayZone(GameZone.OBBY) }) { Text("Main Obby 3D") }
                     }
                 }
             }
@@ -1122,23 +824,15 @@ private fun ProfileOverviewTab(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlayZone(GameZone.fromId(rec.zoneId)) }
+                    modifier = Modifier.fillMaxWidth().clickable { onPlayZone(GameZone.fromId(rec.zoneId)) }
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = StarYellow.copy(alpha = 0.28f),
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = HoneyGold)
-                            }
+                        Surface(shape = CircleShape, color = StarYellow.copy(alpha = 0.28f), modifier = Modifier.size(42.dp)) {
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = HoneyGold) }
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(rec.title, style = MaterialTheme.typography.titleSmall)
@@ -1155,15 +849,8 @@ private fun ProfileOverviewTab(
 
 @Composable
 private fun StatBadgeBox(value: String, label: String, color: Color, modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = color.copy(alpha = 0.12f),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    Surface(shape = RoundedCornerShape(16.dp), color = color.copy(alpha = 0.12f), modifier = modifier) {
+        Column(modifier = Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

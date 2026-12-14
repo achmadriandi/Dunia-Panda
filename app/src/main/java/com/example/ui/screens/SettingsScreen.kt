@@ -18,14 +18,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,9 +55,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppUpdateChecker
 import com.example.data.PlayerProgress
+import com.example.data.ReleaseUpdateInfo
 import com.example.ui.auth.signOut
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +78,9 @@ fun SettingsScreen(
     var pandaName by remember(progress.pandaName) { mutableStateOf(progress.pandaName) }
     var hapticsEnabled by remember(progress.hapticsEnabled) { mutableStateOf(progress.hapticsEnabled) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var availableUpdate by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -230,6 +240,90 @@ fun SettingsScreen(
                             Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.sign_out_label))
+                        }
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Pembaruan Aplikasi",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = "Versi Terpasang: v${BuildConfig.VERSION_NAME} • Progres tersimpan aman di akun Google.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        updateStatusText?.let { status ->
+                            Text(
+                                text = status,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isCheckingUpdate) {
+                                        isCheckingUpdate = true
+                                        updateStatusText = "Memeriksa rilis terbaru..."
+                                        scope.launch {
+                                            val info = AppUpdateChecker.checkForUpdate()
+                                            isCheckingUpdate = false
+                                            availableUpdate = info
+                                            updateStatusText = if (info != null) {
+                                                "Tersedia versi terbaru ${info.latestTag}!"
+                                            } else {
+                                                "Aplikasi sudah versi terbaru (v${BuildConfig.VERSION_NAME})."
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isCheckingUpdate,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("check_update_button")
+                            ) {
+                                if (isCheckingUpdate) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.height(18.dp).width(18.dp)
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("Periksa Update")
+                            }
+
+                            availableUpdate?.let { info ->
+                                Button(
+                                    onClick = { AppUpdateChecker.openUpdateDownload(context, info) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("download_update_button")
+                                ) {
+                                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Unduh ${info.latestTag}")
+                                }
+                            }
                         }
                     }
                 }

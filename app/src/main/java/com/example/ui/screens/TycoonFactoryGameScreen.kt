@@ -10,30 +10,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Factory
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,84 +46,109 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.GameZone
+import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
+import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawPrism3D
+import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.theme.BambooGreen
-import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.GrapePurple
 import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.StarYellow
+import kotlin.math.hypot
 
-private data class TycoonUpgrade(
+private data class TycoonPad3D(
     val id: String,
     val title: String,
-    val subtitle: String,
     val cost: Int,
     val incomeBonus: Int,
-    val accent: Color
+    val wx: Float,
+    val wy: Float,
+    val color: Color
 )
 
-private data class ConveyorItem(
-    var x: Float,
-    val color: Color,
-    val upgraded: Boolean = false
-)
+private data class BobaCube3D(var progress: Float, val color: Color, val upgraded: Boolean = false)
 
 @Composable
 fun TycoonFactoryGameScreen(
     equippedAccessory: PandaAccessory,
+    outfitColor: OutfitColor = OutfitColor.OCEAN,
     hapticsEnabled: Boolean,
     onGameCompleted: (GameZone, String, Long, PandaSticker?) -> Unit,
     onBack: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
 
-    val upgrades = remember {
+    val pads = remember {
         listOf(
-            TycoonUpgrade("dropper_berry", "Dropper Stroberi", "Tambah produksi boba stroberi (+8/dtk)", 25, 8, Color(0xFFF43F5E)),
-            TycoonUpgrade("dropper_matcha", "Dropper Matcha", "Tambah jalur boba teh hijau (+14/dtk)", 75, 14, Color(0xFF10B981)),
-            TycoonUpgrade("laser_x2", "Gerbang Laser x2", "Lipatgandakan nilai setiap boba (+22/dtk)", 150, 22, Color(0xFF06B6D4)),
-            TycoonUpgrade("robot_barista", "Robot Barista", "Pelayanan cepat otomatis (+35/dtk)", 280, 35, Color(0xFF8B5CF6)),
-            TycoonUpgrade("golden_tank", "Tangki Boba Emas", "Produksi boba legendaris (+55/dtk)", 460, 55, Color(0xFFF59E0B)),
-            TycoonUpgrade("royal_statue", "Patung Raja Boba Emas", "Mahakarya akhir untuk menang!", 750, 100, StarYellow)
+            TycoonPad3D("dropper_berry", "Dropper Stroberi", 25, 10, -2.8f, -1.6f, Color(0xFFF43F5E)),
+            TycoonPad3D("dropper_matcha", "Dropper Matcha", 75, 18, -2.8f, 1.4f, Color(0xFF10B981)),
+            TycoonPad3D("laser_x2", "Gerbang Laser x2", 140, 26, 0.0f, -2.2f, Color(0xFF06B6D4)),
+            TycoonPad3D("robot_barista", "Robot Barista", 260, 40, 2.2f, -2.2f, Color(0xFF8B5CF6)),
+            TycoonPad3D("golden_tank", "Tangki Boba Emas", 420, 60, 2.6f, 1.8f, HoneyGold),
+            TycoonPad3D("royal_statue", "Patung Raja Boba", 680, 100, 0.0f, 2.8f, StarYellow)
         )
     }
 
-    var cash by remember { mutableIntStateOf(30) }
-    var cashBuffer by remember { mutableFloatStateOf(0f) }
-    val ownedUpgrades = remember { mutableStateListOf<String>() }
-    val conveyorItems = remember { mutableStateListOf<ConveyorItem>() }
-    var beltOffset by remember { mutableFloatStateOf(0f) }
+    var cash by remember { mutableIntStateOf(35) }
+    var vaultBuffer by remember { mutableFloatStateOf(0f) }
+    var vaultStored by remember { mutableIntStateOf(20) }
+    val owned = remember { mutableStateListOf<String>() }
+    val cubes = remember { mutableStateListOf<BobaCube3D>() }
+
+    var pX by remember { mutableFloatStateOf(0f) }
+    var pY by remember { mutableFloatStateOf(1.2f) }
+    var pZ by remember { mutableFloatStateOf(0f) }
+    var velZ by remember { mutableFloatStateOf(0f) }
+    var joyX by remember { mutableFloatStateOf(0f) }
+    var joyY by remember { mutableFloatStateOf(0f) }
+    var walkPhase by remember { mutableFloatStateOf(0f) }
+    var animTime by remember { mutableFloatStateOf(0f) }
     var spawnAccum by remember { mutableFloatStateOf(0f) }
+    var jumpRequest by remember { mutableStateOf(false) }
+
     var isCompleted by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
 
-    val baseIncome = 4
-    val incomePerSec = baseIncome + upgrades.filter { ownedUpgrades.contains(it.id) }.sumOf { it.incomeBonus }
-    val hasLaser = ownedUpgrades.contains("laser_x2")
+    val incomePerSec = 5 + pads.filter { owned.contains(it.id) }.sumOf { it.incomeBonus }
+    val hasLaser = owned.contains("laser_x2")
+
+    fun tryPurchase(pad: TycoonPad3D) {
+        if (owned.contains(pad.id) || cash < pad.cost) return
+        cash -= pad.cost
+        owned.add(pad.id)
+        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (pad.id == "royal_statue" && !rewardSent) {
+            rewardSent = true
+            isCompleted = true
+            onGameCompleted(GameZone.TYCOON, "Raja Pabrik Boba 3D", 5L, PandaSticker.TYCOON_BOSS)
+        }
+    }
 
     fun resetFactory() {
-        cash = 30
-        cashBuffer = 0f
-        ownedUpgrades.clear()
-        conveyorItems.clear()
+        cash = 35
+        vaultStored = 20
+        vaultBuffer = 0f
+        owned.clear()
+        cubes.clear()
+        pX = 0f; pY = 1.2f; pZ = 0f
         isCompleted = false
         rewardSent = false
     }
 
-    // Real-time Conveyor & Passive Tycoon Income Loop
     LaunchedEffect(isCompleted) {
         if (isCompleted) return@LaunchedEffect
         var lastNanos = 0L
@@ -138,317 +158,233 @@ fun TycoonFactoryGameScreen(
                     lastNanos = nanos
                     return@withFrameNanos
                 }
-                val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
                 lastNanos = nanos
+                animTime += dt
 
-                beltOffset = (beltOffset + dt * 90f) % 40f
-                cashBuffer += incomePerSec * dt
-                if (cashBuffer >= 1f) {
-                    val gained = cashBuffer.toInt()
-                    cash += gained
-                    cashBuffer -= gained
+                // Walk 3D character
+                val vx = (joyX + joyY) * 3.2f
+                val vy = (-joyX + joyY) * 3.2f
+                if (hypot(vx, vy) > 0.15f) {
+                    walkPhase += dt * 11f
+                    pX = (pX + vx * dt).coerceIn(-4.2f, 4.2f)
+                    pY = (pY + vy * dt).coerceIn(-4.2f, 4.2f)
+                }
+                if (jumpRequest && pZ <= 0.01f) {
+                    velZ = 6.0f
+                    jumpRequest = false
+                } else {
+                    jumpRequest = false
+                }
+                velZ -= 16f * dt
+                pZ = (pZ + velZ * dt).coerceAtLeast(0f)
+                if (pZ == 0f) velZ = 0f
+
+                // Passive vault production + direct income
+                vaultBuffer += incomePerSec * dt
+                if (vaultBuffer >= 1f) {
+                    val g = vaultBuffer.toInt()
+                    vaultStored += g
+                    cash += (g / 2).coerceAtLeast(1)
+                    vaultBuffer -= g
                 }
 
-                // Spawn visual boba candies on conveyor
-                val spawnRate = (1.3f - ownedUpgrades.size * 0.16f).coerceAtLeast(0.28f)
-                spawnAccum += dt
-                if (spawnAccum >= spawnRate) {
-                    spawnAccum = 0f
-                    val itemColors = listOf(
-                        Color(0xFFFB7185),
-                        Color(0xFF34D399),
-                        Color(0xFF60A5FA),
-                        Color(0xFFFBBF24)
-                    )
-                    conveyorItems.add(
-                        ConveyorItem(
-                            x = 0.08f,
-                            color = itemColors[conveyorItems.size % itemColors.size],
-                            upgraded = false
-                        )
-                    )
+                // Step on Cash Vault Pad (at x=3.2, y=0.0)
+                if (hypot(pX - 3.2f, pY - 0.0f) < 1.15f && vaultStored > 0) {
+                    cash += vaultStored
+                    vaultStored = 0
+                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
 
-                val iter = conveyorItems.listIterator()
-                while (iter.hasNext()) {
-                    val item = iter.next()
-                    val nextX = item.x + dt * 0.34f
-                    val nowUpgraded = item.upgraded || (hasLaser && nextX >= 0.50f)
-                    if (nextX >= 0.90f) {
-                        iter.remove()
-                    } else {
-                        iter.set(item.copy(x = nextX, upgraded = nowUpgraded))
+                // Step on any Buy Pad to auto-buy when affordable!
+                pads.forEach { pad ->
+                    if (!owned.contains(pad.id) && cash >= pad.cost && hypot(pX - pad.wx, pY - pad.wy) < 1.0f) {
+                        tryPurchase(pad)
                     }
+                }
+
+                // 3D Conveyor Cubes
+                spawnAccum += dt
+                val rate = (1.25f - owned.size * 0.14f).coerceAtLeast(0.32f)
+                if (spawnAccum >= rate) {
+                    spawnAccum = 0f
+                    val cols = listOf(Color(0xFFFB7185), Color(0xFF34D399), Color(0xFF60A5FA), Color(0xFFFBBF24))
+                    cubes.add(BobaCube3D(0f, cols[cubes.size % cols.size]))
+                }
+                val iter = cubes.listIterator()
+                while (iter.hasNext()) {
+                    val c = iter.next()
+                    val np = c.progress + dt * 0.35f
+                    if (np >= 1f) iter.remove()
+                    else iter.set(c.copy(progress = np, upgraded = c.upgraded || (hasLaser && np >= 0.5f)))
                 }
             }
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFFFFF7ED), Color(0xFFF3F4F6)))
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(Brush.verticalGradient(listOf(Color(0xFFFFEDD5), Color(0xFFFDE68A), Color(0xFFFEF3C7))))
     ) {
-        // Top Header
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val scale = minOf(size.width, size.height) * 0.095f
+            val cam = Camera3D(pX, pY, pZ * 0.3f, size.width * 0.5f, size.height * 0.52f, scale)
+
+            // 9x9 Factory Floor
+            for (gx in -4..4) {
+                for (gy in -4..4) {
+                    val col = if ((gx + gy) % 2 == 0) Color(0xFFE2E8F0) else Color(0xFFCBD5E1)
+                    drawPrism3D(cam, gx - 0.5f, gy - 0.5f, -0.4f, 0.98f, 0.98f, 0.4f, col, hasStuds = false)
+                }
+            }
+
+            // Central 3D Conveyor Belt (-3..3 along X at Y=0)
+            drawPrism3D(cam, -3.2f, -0.5f, 0f, 6.2f, 1.0f, 0.25f, Color(0xFF334155))
+
+            val drawables = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
+
+            // Cash Collector Vault Pad on East end (3.2, 0.0)
+            drawables.add(3.2f to {
+                drawPrism3D(cam, 2.7f, -0.6f, 0f, 1.2f, 1.2f, 0.16f, BambooGreen, glowAlpha = 0.28f)
+                drawFloatingStar3D(cam, 3.3f, 0f, 0.7f, 0.16f, animTime, StarYellow, 0.28f)
+            })
+
+            // Moving 3D Boba Cubes on conveyor
+            cubes.forEach { cube ->
+                val cx = -2.8f + cube.progress * 5.4f
+                val sizeB = if (cube.upgraded) 0.38f else 0.28f
+                drawables.add((cx + 0.1f) to {
+                    drawPrism3D(cam, cx - sizeB / 2f, -sizeB / 2f, 0.25f, sizeB, sizeB, sizeB, cube.color, glowAlpha = if (cube.upgraded) 0.25f else 0f)
+                })
+            }
+
+            // 3D Upgrade Pads & Spawned 3D Machines!
+            pads.forEach { pad ->
+                val isOwned = owned.contains(pad.id)
+                drawables.add((pad.wx + pad.wy) to {
+                    if (isOwned) {
+                        val h = if (pad.id == "royal_statue") 1.8f else 1.1f
+                        drawPrism3D(cam, pad.wx - 0.5f, pad.wy - 0.5f, 0f, 1.0f, 1.0f, h, pad.color, hasStuds = true, glowAlpha = 0.18f)
+                    } else {
+                        val canBuy = cash >= pad.cost
+                        drawPrism3D(
+                            cam,
+                            pad.wx - 0.55f,
+                            pad.wy - 0.55f,
+                            0f,
+                            1.1f,
+                            1.1f,
+                            0.14f,
+                            if (canBuy) BambooGreen else Color(0xFF94A3B8),
+                            glowAlpha = if (canBuy) 0.30f else 0f
+                        )
+                    }
+                })
+            }
+
+            // 3D Player Character
+            val isMoving = hypot(joyX, joyY) > 0.1f
+            drawables.add((pX + pY + 0.05f) to {
+                drawRobloxCharacter3D(cam, pX, pY, pZ, 0f, walkPhase, isMoving, outfitColor, equippedAccessory, animTime)
+            })
+
+            drawables.sortedBy { it.first }.forEach { (_, fn) -> fn() }
+        }
+
+        // Top HUD
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = CircleShape, color = Color.White, shadowElevation = 2.dp) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("tycoon_back_button")
-                ) {
+            Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
+                IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize().testTag("tycoon_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                 }
             }
 
             Surface(shape = RoundedCornerShape(20.dp), color = BambooGreen, shadowElevation = 3.dp) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(Icons.Rounded.AttachMoney, contentDescription = null, tint = Color.White)
-                    Text(
-                        text = "$$cash",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "(+$incomePerSec/dtk)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFD1FAE5)
-                    )
+                    Text("$$cash (+$incomePerSec/dtk)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
 
-            Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 2.dp) {
+            Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 3.dp) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(Icons.Rounded.Factory, contentDescription = null, tint = HoneyGold, modifier = Modifier.size(18.dp))
-                    Text("${ownedUpgrades.size}/${upgrades.size}", style = MaterialTheme.typography.labelLarge)
+                    Text("${owned.size}/${pads.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Animated Factory Floor Canvas
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        // Quick-Buy Upgrade Strip + Joystick
+        Column(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(186.dp)
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF1E293B))
-                ) {
-                    val w = size.width
-                    val h = size.height
-
-                    // Floor grid
-                    for (gx in 0..10) {
-                        drawLine(Color(0xFF334155), Offset(w * gx / 10f, 0f), Offset(w * gx / 10f, h), strokeWidth = 1f)
-                    }
-
-                    // Conveyor belt track
-                    drawRoundRect(
-                        color = Color(0xFF475569),
-                        topLeft = Offset(w * 0.06f, h * 0.44f),
-                        size = Size(w * 0.88f, h * 0.24f),
-                        cornerRadius = CornerRadius(18f, 18f)
-                    )
-                    // Moving stripes on conveyor
-                    val stripeCount = 9
-                    for (i in 0..stripeCount) {
-                        val sx = w * 0.08f + ((i * (w * 0.095f) + beltOffset) % (w * 0.80f))
-                        drawRoundRect(
-                            color = Color(0xFF64748B),
-                            topLeft = Offset(sx, h * 0.47f),
-                            size = Size(10f, h * 0.18f),
-                            cornerRadius = CornerRadius(4f, 4f)
-                        )
-                    }
-
-                    // Dropper Machine on Left
-                    drawRoundRect(
-                        color = Color(0xFFF43F5E),
-                        topLeft = Offset(w * 0.05f, h * 0.14f),
-                        size = Size(w * 0.16f, h * 0.32f),
-                        cornerRadius = CornerRadius(14f, 14f)
-                    )
-
-                    // Optional Laser Upgrader Gate in Middle
-                    if (hasLaser) {
-                        drawRoundRect(
-                            color = Color(0xFF06B6D4),
-                            topLeft = Offset(w * 0.46f, h * 0.20f),
-                            size = Size(w * 0.08f, h * 0.56f),
-                            cornerRadius = CornerRadius(12f, 12f)
-                        )
-                        drawLine(
-                            color = Color(0xFFA5F3FC),
-                            start = Offset(w * 0.50f, h * 0.25f),
-                            end = Offset(w * 0.50f, h * 0.68f),
-                            strokeWidth = 6f
-                        )
-                    }
-
-                    // Cash Collector Vault on Right
-                    drawRoundRect(
-                        color = BambooGreen,
-                        topLeft = Offset(w * 0.82f, h * 0.30f),
-                        size = Size(w * 0.13f, h * 0.46f),
-                        cornerRadius = CornerRadius(14f, 14f)
-                    )
-
-                    // Moving Boba Pearls / Candies
-                    conveyorItems.forEach { item ->
-                        val cx = w * item.x
-                        val cy = h * 0.56f
-                        val r = if (item.upgraded) 15f else 11f
-                        if (item.upgraded) {
-                            drawCircle(StarYellow.copy(alpha = 0.45f), r * 1.5f, Offset(cx, cy))
-                        }
-                        drawCircle(item.color, r, Offset(cx, cy))
-                        drawCircle(Color.White.copy(alpha = 0.6f), r * 0.32f, Offset(cx - r * 0.25f, cy - r * 0.25f))
-                    }
-                }
-
-                // Quick Tap Cash Boost Button on Floor
-                Button(
-                    onClick = {
-                        cash += 12
-                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = HoneyGold),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(10.dp)
-                        .height(42.dp)
-                        .testTag("tycoon_tap_cash_btn")
-                ) {
-                    Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ketuk Cepat (+$12)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Progress toward Final Statue
-        Column(modifier = Modifier.padding(horizontal = 18.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Progres Pabrik Boba", style = MaterialTheme.typography.titleSmall)
-                Text("${(ownedUpgrades.size * 100 / upgrades.size)}%", style = MaterialTheme.typography.titleSmall, color = BloxBlue)
-            }
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { ownedUpgrades.size.toFloat() / upgrades.size.toFloat() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(8.dp))
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Upgrade Pads List
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(upgrades, key = { it.id }) { up ->
-                val isOwned = ownedUpgrades.contains(up.id)
-                val canAfford = cash >= up.cost
-
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isOwned) Color(0xFFECFDF5) else Color.White
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tycoon_upgrade_${up.id}")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            // Walkable tip or quick buy bar
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(pads.filter { !owned.contains(it.id) }, key = { it.id }) { pad ->
+                    val canBuy = cash >= pad.cost
+                    Button(
+                        onClick = { tryPurchase(pad) },
+                        enabled = canBuy,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (pad.id == "royal_statue") GrapePurple else BambooGreen
+                        ),
+                        modifier = Modifier.testTag("tycoon_upgrade_${pad.id}")
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = up.accent.copy(alpha = 0.16f),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isOwned) Icons.Rounded.CheckCircle else Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = if (isOwned) BambooGreen else up.accent
-                                )
-                            }
-                        }
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("${pad.title} • $${pad.cost}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(up.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(up.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                VirtualAnalogJoystick(onMove = { x, y -> joyX = x; joyY = y })
 
-                        if (isOwned) {
-                            Text("AKTIF", style = MaterialTheme.typography.labelLarge, color = BambooGreen, fontWeight = FontWeight.Bold)
-                        } else {
-                            Button(
-                                onClick = {
-                                    if (cash >= up.cost) {
-                                        cash -= up.cost
-                                        ownedUpgrades.add(up.id)
-                                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (up.id == "royal_statue" && !rewardSent) {
-                                            rewardSent = true
-                                            isCompleted = true
-                                            onGameCompleted(
-                                                GameZone.TYCOON,
-                                                "Raja Pabrik Boba",
-                                                5L,
-                                                PandaSticker.TYCOON_BOSS
-                                            )
-                                        }
-                                    }
-                                },
-                                enabled = canAfford,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (up.id == "royal_statue") GrapePurple else BambooGreen
-                                )
-                            ) {
-                                Text("$$${up.cost}", fontWeight = FontWeight.Bold)
-                            }
-                        }
+                Surface(
+                    shape = CircleShape,
+                    color = HoneyGold,
+                    shadowElevation = 8.dp,
+                    onClick = { jumpRequest = true },
+                    modifier = Modifier.size(72.dp).clip(CircleShape)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(28.dp))
+                        Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 }
             }
@@ -457,8 +393,8 @@ fun TycoonFactoryGameScreen(
 
     if (isCompleted) {
         CelebrationOverlay(
-            title = "Miliarder Pabrik Boba!",
-            subtitle = "Kamu berhasil membangun Patung Raja Boba Emas dengan penghasilan $$incomePerSec/detik!",
+            title = "Raja Pabrik Boba 3D!",
+            subtitle = "Pulau pabrikmu kini berdiri megah dengan Patung Raja Boba Emas!",
             starsEarned = 5,
             unlockedSticker = PandaSticker.TYCOON_BOSS,
             equippedAccessory = equippedAccessory,
