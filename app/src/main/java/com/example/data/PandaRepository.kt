@@ -1,0 +1,283 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class PandaRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid
+            ?: throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
+    }
+
+    fun observeProgress(userId: String): Flow<PlayerProgress?> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "UID pengguna tidak sesuai sesi aktif." }
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(
+                        PlayerProgress::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeGameRecords(userId: String): Flow<List<GameRecord>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "UID pengguna tidak sesuai sesi aktif." }
+        val path = "users/$uid/gameRecords"
+        emitAll(
+            db.collection("users").document(uid)
+                .collection("gameRecords")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(20)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        GameRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun ensureInitialProgress(userId: String): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "UID tidak cocok." }
+            val docRef = db.collection("users").document(uid)
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                val payload = mapOf(
+                    "userId" to uid,
+                    "pandaName" to "Poko",
+                    "stars" to 2L,
+                    "equippedAccessory" to PandaAccessory.NONE.id,
+                    "unlockedAccessories" to listOf(PandaAccessory.NONE.id),
+                    "unlockedStickers" to emptyList<String>(),
+                    "completedGamesCount" to 0L,
+                    "hapticsEnabled" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordMiniGameCompletion(
+        userId: String,
+        zone: GameZone,
+        title: String,
+        starsEarned: Long,
+        stickerToUnlock: PandaSticker?
+    ): Result<Unit> {
+        val userPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "UID tidak cocok." }
+            val cleanTitle = title.trim().take(60).ifEmpty { zone.title }
+            val boundedStars = starsEarned.coerceIn(1L, 10L)
+
+            val userRef = db.collection("users").document(uid)
+            val snap = userRef.get().await()
+            val current = snap.toObject(
+                PlayerProgress::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: PlayerProgress(userId = uid)
+
+            val newStars = (current.stars + boundedStars).coerceAtMost(999999L)
+            val newGamesCount = (current.completedGamesCount + 1L).coerceAtMost(999999L)
+            val updatedStickers = current.unlockedStickers.toMutableList()
+            if (stickerToUnlock != null && !updatedStickers.contains(stickerToUnlock.id) && updatedStickers.size < 20) {
+                updatedStickers.add(stickerToUnlock.id)
+            }
+            if (newStars >= 10L && !updatedStickers.contains(PandaSticker.SUPER_EXPLORER.id) && updatedStickers.size < 20) {
+                updatedStickers.add(PandaSticker.SUPER_EXPLORER.id)
+            }
+
+            userRef.update(
+                mapOf(
+                    "stars" to newStars,
+                    "unlockedStickers" to updatedStickers,
+                    "completedGamesCount" to newGamesCount,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            val recordRef = userRef.collection("gameRecords").document()
+            val recordPayload = mapOf(
+                "userId" to uid,
+                "zoneId" to zone.id,
+                "title" to cleanTitle,
+                "starsEarned" to boundedStars,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            recordRef.set(recordPayload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, userPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unlockOrEquipAccessory(
+        userId: String,
+        accessory: PandaAccessory
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "UID tidak cocok." }
+            val userRef = db.collection("users").document(uid)
+            val snap = userRef.get().await()
+            val current = snap.toObject(
+                PlayerProgress::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return Result.failure(IllegalStateException("Profil tidak ditemukan"))
+
+            val alreadyUnlocked = current.unlockedAccessories.contains(accessory.id)
+            if (alreadyUnlocked) {
+                userRef.update(
+                    mapOf(
+                        "stars" to current.stars,
+                        "equippedAccessory" to accessory.id,
+                        "unlockedAccessories" to current.unlockedAccessories,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                if (current.stars < accessory.costStars) {
+                    return Result.failure(IllegalStateException("Bintang belum cukup!"))
+                }
+                val newUnlocked = (current.unlockedAccessories + accessory.id).distinct().take(20)
+                val remainingStars = (current.stars - accessory.costStars).coerceAtLeast(0L)
+                userRef.update(
+                    mapOf(
+                        "stars" to remainingStars,
+                        "equippedAccessory" to accessory.id,
+                        "unlockedAccessories" to newUnlocked,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateSettings(
+        userId: String,
+        pandaName: String,
+        hapticsEnabled: Boolean
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "UID tidak cocok." }
+            val sanitizedName = pandaName.trim().take(30)
+            require(sanitizedName.isNotEmpty()) { "Nama panda tidak boleh kosong." }
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "pandaName" to sanitizedName,
+                    "hapticsEnabled" to hapticsEnabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetProgress(userId: String): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "UID tidak cocok." }
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "stars" to 2L,
+                    "equippedAccessory" to PandaAccessory.NONE.id,
+                    "unlockedAccessories" to listOf(PandaAccessory.NONE.id),
+                    "unlockedStickers" to emptyList<String>(),
+                    "completedGamesCount" to 0L,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+}

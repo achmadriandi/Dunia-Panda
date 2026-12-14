@@ -1,0 +1,6 @@
+{
+  "name": "Dunia Panda",
+  "description": "Game edukasi dan petualangan interaktif anak bersama bayi panda lucu dengan berbagai zona bermain seru.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

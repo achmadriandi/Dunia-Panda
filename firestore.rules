@@ -1,0 +1,180 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidAccessory(accessoryId) {
+      return accessoryId in [
+        'none',
+        'chef_hat',
+        'star_glasses',
+        'crown',
+        'explorer_hat',
+        'rainbow_bow',
+        'astronaut'
+      ];
+    }
+
+    function isValidZone(zoneId) {
+      return zoneId in ['kitchen', 'clinic', 'market', 'coloring'];
+    }
+
+    function isValidPlayerProgress(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.pandaName is string &&
+             data.pandaName.size() >= 1 &&
+             data.pandaName.size() <= 30 &&
+             data.stars is int &&
+             data.stars >= 0 &&
+             data.stars <= 999999 &&
+             data.equippedAccessory is string &&
+             isValidAccessory(data.equippedAccessory) &&
+             data.unlockedAccessories is list &&
+             data.unlockedAccessories.size() <= 20 &&
+             (data.unlockedAccessories.size() == 0 || data.unlockedAccessories[0] is string) &&
+             data.unlockedStickers is list &&
+             data.unlockedStickers.size() <= 20 &&
+             (data.unlockedStickers.size() == 0 || data.unlockedStickers[0] is string) &&
+             data.completedGamesCount is int &&
+             data.completedGamesCount >= 0 &&
+             data.completedGamesCount <= 999999 &&
+             data.hapticsEnabled is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidGameRecord(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.zoneId is string &&
+             isValidZone(data.zoneId) &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 60 &&
+             data.starsEarned is int &&
+             data.starsEarned >= 1 &&
+             data.starsEarned <= 10 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'pandaName',
+                         'stars',
+                         'equippedAccessory',
+                         'unlockedAccessories',
+                         'unlockedStickers',
+                         'completedGamesCount',
+                         'hapticsEnabled',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'pandaName',
+                         'stars',
+                         'equippedAccessory',
+                         'unlockedAccessories',
+                         'unlockedStickers',
+                         'completedGamesCount',
+                         'hapticsEnabled',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       isValidPlayerProgress(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidPlayerProgress(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'stars',
+                           'unlockedStickers',
+                           'completedGamesCount',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'stars',
+                           'equippedAccessory',
+                           'unlockedAccessories',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'pandaName',
+                           'hapticsEnabled',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'stars',
+                           'equippedAccessory',
+                           'unlockedAccessories',
+                           'unlockedStickers',
+                           'completedGamesCount',
+                           'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /gameRecords/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'zoneId',
+                           'title',
+                           'starsEarned',
+                           'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'zoneId',
+                           'title',
+                           'starsEarned',
+                           'createdAt'
+                         ]) &&
+                         isValidGameRecord(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+    }
+  }
+}

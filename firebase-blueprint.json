@@ -1,0 +1,129 @@
+{
+  "entities": {
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Progress bermain anak di Dunia Panda termasuk bintang, aksesori, stiker, dan preferensi.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID pengguna terautentikasi."
+        },
+        "pandaName": {
+          "type": "string",
+          "description": "Nama panda peliharaan anak."
+        },
+        "stars": {
+          "type": "integer",
+          "description": "Jumlah bintang yang dikumpulkan dari mini-game."
+        },
+        "equippedAccessory": {
+          "type": "string",
+          "enum": [
+            "none",
+            "chef_hat",
+            "star_glasses",
+            "crown",
+            "explorer_hat",
+            "rainbow_bow",
+            "astronaut"
+          ],
+          "description": "ID aksesori yang sedang dipakai Poko."
+        },
+        "unlockedAccessories": {
+          "type": "array",
+          "description": "Daftar ID aksesori yang sudah dibuka."
+        },
+        "unlockedStickers": {
+          "type": "array",
+          "description": "Daftar ID stiker pencapaian yang sudah didapat."
+        },
+        "completedGamesCount": {
+          "type": "integer",
+          "description": "Total sesi mini-game yang telah diselesaikan."
+        },
+        "hapticsEnabled": {
+          "type": "boolean",
+          "description": "Status getaran sentuhan interaktif."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan dokumen menggunakan FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan terakhir menggunakan FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "pandaName",
+        "stars",
+        "equippedAccessory",
+        "unlockedAccessories",
+        "unlockedStickers",
+        "completedGamesCount",
+        "hapticsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameRecord": {
+      "title": "GameRecord",
+      "description": "Catatan sesi mini-game yang telah diselesaikan di Dunia Panda.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID pengguna pemilik catatan."
+        },
+        "zoneId": {
+          "type": "string",
+          "enum": [
+            "kitchen",
+            "clinic",
+            "market",
+            "coloring"
+          ],
+          "description": "ID zona mini-game."
+        },
+        "title": {
+          "type": "string",
+          "description": "Judul aktivitas yang diselesaikan."
+        },
+        "starsEarned": {
+          "type": "integer",
+          "description": "Jumlah bintang yang diperoleh pada sesi ini."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu penyelesaian menggunakan FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "zoneId",
+        "title",
+        "starsEarned",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProgress"
+      },
+      "description": "Dokumen profil dan progres permainan untuk setiap akun."
+    },
+    "/users/{userId}/gameRecords/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/GameRecord"
+      },
+      "description": "Riwayat sesi mini-game yang telah diselesaikan anak."
+    }
+  }
+}
