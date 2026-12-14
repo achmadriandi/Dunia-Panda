@@ -44,29 +44,27 @@ test("Unauthenticated user cannot read or write user progress or game records", 
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
-    unauthDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("gameRecords")
-      .get()
+    unauthDb.collection("users").doc(ALICE_UID).collection("gameRecords").get()
   );
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
       pandaName: "Poko",
-      stars: 0,
+      stars: 3,
       equippedAccessory: "none",
       unlockedAccessories: ["none"],
       unlockedStickers: [],
       completedGamesCount: 0,
       hapticsEnabled: true,
+      avatarStyle: "blocky",
+      outfitColor: "ocean",
       createdAt: new Date(Date.now() - 1000),
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 });
 
-test("Authenticated owner can create and update valid PlayerProgress", async () => {
+test("Authenticated owner can create, customize avatar, and record new Roblox-style zones", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
@@ -74,52 +72,62 @@ test("Authenticated owner can create and update valid PlayerProgress", async () 
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
       pandaName: "Poko",
-      stars: 0,
+      stars: 3,
       equippedAccessory: "none",
       unlockedAccessories: ["none"],
       unlockedStickers: [],
       completedGamesCount: 0,
       hapticsEnabled: true,
+      avatarStyle: "blocky",
+      outfitColor: "ocean",
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Reward update action
+  // Reward update action from new Obby / Tycoon worlds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      stars: 3,
-      unlockedStickers: ["sticker_chef"],
+      stars: 8,
+      unlockedStickers: ["sticker_obby"],
       completedGamesCount: 1,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Wardrobe update action
+  // Wardrobe update action with new accessories
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      stars: 1,
-      equippedAccessory: "chef_hat",
-      unlockedAccessories: ["none", "chef_hat"],
+      stars: 4,
+      equippedAccessory: "gamer_headset",
+      unlockedAccessories: ["none", "gamer_headset"],
       updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Avatar appearance update action
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      avatarStyle: "blocky",
+      outfitColor: "violet",
+      updatedAt: new Date(Date.now() - 300),
     })
   );
 
   // Settings update action
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      pandaName: "Poko Pintar",
+      pandaName: "Poko Blox",
       hapticsEnabled: false,
       updatedAt: new Date(Date.now() - 200),
     })
   );
 });
 
-test("Rejects ghost fields, invalid accessory, future timestamp, and immutable createdAt change", async () => {
+test("Rejects ghost fields, invalid accessory/style/color, future timestamp, and immutable createdAt change", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
-  // Ghost field on create
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -151,7 +159,6 @@ test("Rejects ghost fields, invalid accessory, future timestamp, and immutable c
     })
   );
 
-  // Invalid accessory enum
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       stars: 0,
@@ -161,7 +168,14 @@ test("Rejects ghost fields, invalid accessory, future timestamp, and immutable c
     })
   );
 
-  // Tampered createdAt
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      avatarStyle: "invalid_style",
+      outfitColor: "ocean",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       pandaName: "Poko",
@@ -171,7 +185,6 @@ test("Rejects ghost fields, invalid accessory, future timestamp, and immutable c
     })
   );
 
-  // Future timestamp
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       pandaName: "Poko",
@@ -204,9 +217,9 @@ test("Cross-user isolation blocks Bob from reading or modifying Alice progress a
       .doc("rec_1")
       .set({
         userId: ALICE_UID,
-        zoneId: "kitchen",
-        title: "Kue Stroberi",
-        starsEarned: 3,
+        zoneId: "obby",
+        title: "Obby Pelangi Mega",
+        starsEarned: 5,
         createdAt: now,
       });
   });
@@ -225,47 +238,46 @@ test("Cross-user isolation blocks Bob from reading or modifying Alice progress a
   );
 });
 
-test("Owner can create and list gameRecords, updates are denied", async () => {
+test("Owner can create and list gameRecords across all new zones, updates are denied", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 5000);
 
-  await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("gameRecords")
-      .doc("rec_1")
-      .set({
-        userId: ALICE_UID,
-        zoneId: "clinic",
-        title: "Merawat Kelinci Lulu",
-        starsEarned: 3,
-        createdAt: created,
-      })
-  );
+  for (const [idx, zoneId] of ["obby", "tycoon", "disaster", "pets", "racing", "sandbox"].entries()) {
+    await assertSucceeds(
+      aliceDb
+        .collection("users")
+        .doc(ALICE_UID)
+        .collection("gameRecords")
+        .doc(`rec_${idx}`)
+        .set({
+          userId: ALICE_UID,
+          zoneId,
+          title: `Menang ${zoneId}`,
+          starsEarned: 5,
+          createdAt: created,
+        })
+    );
+  }
 
-  // List matches Kotlin query on users/{uid}/gameRecords
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("gameRecords").get()
   );
 
-  // Immutable record update denied
   await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
       .collection("gameRecords")
-      .doc("rec_1")
+      .doc("rec_0")
       .update({ starsEarned: 10 })
   );
 
-  // Invalid zone denied
   await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
       .collection("gameRecords")
-      .doc("rec_2")
+      .doc("rec_bad")
       .set({
         userId: ALICE_UID,
         zoneId: "unknown_zone",

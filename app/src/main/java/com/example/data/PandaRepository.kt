@@ -70,7 +70,7 @@ class PandaRepository(
             db.collection("users").document(uid)
                 .collection("gameRecords")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(20)
+                .limit(25)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -103,12 +103,14 @@ class PandaRepository(
                 val payload = mapOf(
                     "userId" to uid,
                     "pandaName" to "Poko",
-                    "stars" to 2L,
+                    "stars" to 3L,
                     "equippedAccessory" to PandaAccessory.NONE.id,
                     "unlockedAccessories" to listOf(PandaAccessory.NONE.id),
                     "unlockedStickers" to emptyList<String>(),
                     "completedGamesCount" to 0L,
                     "hapticsEnabled" to true,
+                    "avatarStyle" to AvatarStyle.BLOCKY.id,
+                    "outfitColor" to OutfitColor.OCEAN.id,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -135,7 +137,7 @@ class PandaRepository(
             val uid = requireUserId()
             check(uid == userId) { "UID tidak cocok." }
             val cleanTitle = title.trim().take(60).ifEmpty { zone.title }
-            val boundedStars = starsEarned.coerceIn(1L, 10L)
+            val boundedStars = starsEarned.coerceIn(1L, 25L)
 
             val userRef = db.collection("users").document(uid)
             val snap = userRef.get().await()
@@ -147,10 +149,10 @@ class PandaRepository(
             val newStars = (current.stars + boundedStars).coerceAtMost(999999L)
             val newGamesCount = (current.completedGamesCount + 1L).coerceAtMost(999999L)
             val updatedStickers = current.unlockedStickers.toMutableList()
-            if (stickerToUnlock != null && !updatedStickers.contains(stickerToUnlock.id) && updatedStickers.size < 20) {
+            if (stickerToUnlock != null && !updatedStickers.contains(stickerToUnlock.id) && updatedStickers.size < 40) {
                 updatedStickers.add(stickerToUnlock.id)
             }
-            if (newStars >= 10L && !updatedStickers.contains(PandaSticker.SUPER_EXPLORER.id) && updatedStickers.size < 20) {
+            if (newStars >= 15L && !updatedStickers.contains(PandaSticker.SUPER_EXPLORER.id) && updatedStickers.size < 40) {
                 updatedStickers.add(PandaSticker.SUPER_EXPLORER.id)
             }
 
@@ -210,7 +212,7 @@ class PandaRepository(
                 if (current.stars < accessory.costStars) {
                     return Result.failure(IllegalStateException("Bintang belum cukup!"))
                 }
-                val newUnlocked = (current.unlockedAccessories + accessory.id).distinct().take(20)
+                val newUnlocked = (current.unlockedAccessories + accessory.id).distinct().take(40)
                 val remainingStars = (current.stars - accessory.costStars).coerceAtLeast(0L)
                 userRef.update(
                     mapOf(
@@ -221,6 +223,31 @@ class PandaRepository(
                     )
                 ).await()
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAvatarAppearance(
+        userId: String,
+        avatarStyle: AvatarStyle,
+        outfitColor: OutfitColor
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "UID tidak cocok." }
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "avatarStyle" to avatarStyle.id,
+                    "outfitColor" to outfitColor.id,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -264,11 +291,13 @@ class PandaRepository(
             check(uid == userId) { "UID tidak cocok." }
             db.collection("users").document(uid).update(
                 mapOf(
-                    "stars" to 2L,
+                    "stars" to 3L,
                     "equippedAccessory" to PandaAccessory.NONE.id,
                     "unlockedAccessories" to listOf(PandaAccessory.NONE.id),
                     "unlockedStickers" to emptyList<String>(),
                     "completedGamesCount" to 0L,
+                    "avatarStyle" to AvatarStyle.BLOCKY.id,
+                    "outfitColor" to OutfitColor.OCEAN.id,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

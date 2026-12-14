@@ -112,6 +112,18 @@ class PandaViewModel(
         }
     }
 
+    fun updateAvatarAppearance(avatarStyle: com.example.data.AvatarStyle, outfitColor: com.example.data.OutfitColor) {
+        viewModelScope.launch {
+            repository.updateAvatarAppearance(currentUserId, avatarStyle, outfitColor)
+                .onSuccess {
+                    _actionMessage.value = "Gaya avatar diperbarui!"
+                }
+                .onFailure { e ->
+                    _actionMessage.value = e.localizedMessage ?: "Gagal memperbarui gaya avatar"
+                }
+        }
+    }
+
     fun updateSettings(pandaName: String, hapticsEnabled: Boolean) {
         viewModelScope.launch {
             repository.updateSettings(currentUserId, pandaName, hapticsEnabled)

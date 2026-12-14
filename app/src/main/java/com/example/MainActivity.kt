@@ -40,12 +40,18 @@ import com.example.data.PandaAccessory
 import com.example.data.PandaRepository
 import com.example.data.PlayerProgress
 import com.example.ui.auth.AuthScreen
+import com.example.ui.screens.BlockBuilderGameScreen
 import com.example.ui.screens.ClinicGameScreen
 import com.example.ui.screens.ColoringStudioScreen
+import com.example.ui.screens.DisasterSurvivalGameScreen
 import com.example.ui.screens.HomeWorldScreen
 import com.example.ui.screens.KitchenGameScreen
 import com.example.ui.screens.MarketGameScreen
+import com.example.ui.screens.ObbyParkourGameScreen
+import com.example.ui.screens.PetSimulatorGameScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TurboKartGameScreen
+import com.example.ui.screens.TycoonFactoryGameScreen
 import com.example.ui.screens.WardrobeAndStickersScreen
 import com.example.ui.theme.DuniaPandaTheme
 import com.example.ui.viewmodel.PandaViewModel
@@ -58,6 +64,12 @@ import com.google.firebase.firestore.FirebaseFirestore
 const val ROUTE_HOME = "home"
 const val ROUTE_WARDROBE = "wardrobe"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_OBBY = "obby"
+const val ROUTE_TYCOON = "tycoon"
+const val ROUTE_DISASTER = "disaster"
+const val ROUTE_PETS = "pets"
+const val ROUTE_RACING = "racing"
+const val ROUTE_SANDBOX = "sandbox"
 const val ROUTE_KITCHEN = "kitchen"
 const val ROUTE_CLINIC = "clinic"
 const val ROUTE_MARKET = "market"
@@ -142,7 +154,7 @@ fun DuniaPandaApp(currentUserId: String) {
                     ) {
                         CircularProgressIndicator()
                         Text(
-                            text = "Menyiapkan Dunia Panda...",
+                            text = "Menyiapkan 10 Dunia Panda...",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -193,6 +205,12 @@ fun DuniaPandaApp(currentUserId: String) {
                             recentRecords = recentRecords,
                             onOpenZone = { zone ->
                                 val route = when (zone) {
+                                    GameZone.OBBY -> ROUTE_OBBY
+                                    GameZone.TYCOON -> ROUTE_TYCOON
+                                    GameZone.DISASTER -> ROUTE_DISASTER
+                                    GameZone.PETS -> ROUTE_PETS
+                                    GameZone.RACING -> ROUTE_RACING
+                                    GameZone.SANDBOX -> ROUTE_SANDBOX
                                     GameZone.KITCHEN -> ROUTE_KITCHEN
                                     GameZone.CLINIC -> ROUTE_CLINIC
                                     GameZone.MARKET -> ROUTE_MARKET
@@ -201,7 +219,11 @@ fun DuniaPandaApp(currentUserId: String) {
                                 navController.navigate(route)
                             },
                             onOpenWardrobe = { navController.navigate(ROUTE_WARDROBE) },
-                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
+                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                            onSelectAccessory = { viewModel.unlockOrEquipAccessory(it) },
+                            onUpdateAppearance = { style, color ->
+                                viewModel.updateAvatarAppearance(style, color)
+                            }
                         )
                     }
 
@@ -209,6 +231,9 @@ fun DuniaPandaApp(currentUserId: String) {
                         WardrobeAndStickersScreen(
                             progress = progress,
                             onSelectAccessory = { viewModel.unlockOrEquipAccessory(it) },
+                            onUpdateAppearance = { style, color ->
+                                viewModel.updateAvatarAppearance(style, color)
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -220,6 +245,72 @@ fun DuniaPandaApp(currentUserId: String) {
                                 viewModel.updateSettings(name, haptics)
                             },
                             onResetProgress = { viewModel.resetProgress() },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_OBBY) {
+                        ObbyParkourGameScreen(
+                            equippedAccessory = equipped,
+                            hapticsEnabled = progress.hapticsEnabled,
+                            onGameCompleted = { zone, title, stars, sticker ->
+                                viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_TYCOON) {
+                        TycoonFactoryGameScreen(
+                            equippedAccessory = equipped,
+                            hapticsEnabled = progress.hapticsEnabled,
+                            onGameCompleted = { zone, title, stars, sticker ->
+                                viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_DISASTER) {
+                        DisasterSurvivalGameScreen(
+                            equippedAccessory = equipped,
+                            hapticsEnabled = progress.hapticsEnabled,
+                            onGameCompleted = { zone, title, stars, sticker ->
+                                viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_PETS) {
+                        PetSimulatorGameScreen(
+                            equippedAccessory = equipped,
+                            hapticsEnabled = progress.hapticsEnabled,
+                            onGameCompleted = { zone, title, stars, sticker ->
+                                viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_RACING) {
+                        TurboKartGameScreen(
+                            equippedAccessory = equipped,
+                            hapticsEnabled = progress.hapticsEnabled,
+                            onGameCompleted = { zone, title, stars, sticker ->
+                                viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_SANDBOX) {
+                        BlockBuilderGameScreen(
+                            equippedAccessory = equipped,
+                            hapticsEnabled = progress.hapticsEnabled,
+                            onGameCompleted = { zone, title, stars, sticker ->
+                                viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }

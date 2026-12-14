@@ -1,11 +1,11 @@
 <resources>
     <string name="app_name">Dunia Panda</string>
     <string name="sign_in_title">Selamat Datang di Dunia Panda!</string>
-    <string name="sign_in_subtitle">Mainkan dapur kue, klinik hewan, pasar buah, dan studio warna bersama Poko si panda lucu.</string>
+    <string name="sign_in_subtitle">Jelajahi 10 dunia seru ala Roblox: Obby Pelangi, Tycoon Boba, Bencana Alam, Pet Kristal, Balap Kart, dan Bangun Dunia!</string>
     <string name="sign_in_google_cta">Masuk dengan Google</string>
-    <string name="world_hub_greeting">Halo, aku %1$s!</string>
-    <string name="world_hub_prompt">Pilih petualangan seru hari ini:</string>
-    <string name="wardrobe_title">Lemari &amp; Stiker</string>
+    <string name="world_hub_greeting">Halo, %1$s!</string>
+    <string name="world_hub_prompt">Pilih dunia seru &amp; kumpulkan bintang:</string>
+    <string name="wardrobe_title">Studio Avatar &amp; Lencana</string>
     <string name="settings_title">Pengaturan</string>
     <string name="sign_out_label">Keluar Akun Google</string>
 </resources>
