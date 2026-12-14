@@ -75,12 +75,24 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --console=plain
-          else
-            gradle :app:assembleDebug --no-daemon --console=plain
-          fi
+          run_gradle() {
+            if [ -f ./gradlew ]; then
+              chmod +x ./gradlew
+              ./gradlew :app:assembleDebug --no-daemon --console=plain --max-workers=2
+            else
+              gradle :app:assembleDebug --no-daemon --console=plain --max-workers=2
+            fi
+          }
+          for attempt in 1 2 3; do
+            if run_gradle; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build gagal pada percobaan ke-${attempt}, mencoba ulang dalam 15 detik..."
+              sleep 15
+            fi
+          done
+          exit 1
 
       - name: Prepare APK file name
         id: apk_info
