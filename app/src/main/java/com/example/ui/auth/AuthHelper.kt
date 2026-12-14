@@ -129,8 +129,11 @@ fun GoogleSignInButton(
                     onAuthError(msg)
                 },
                 scope = scope,
-                onAuthCancelled = {
+                onAuthCancelled = { msg ->
                     isLoading = false
+                    if (!msg.isNullOrBlank()) {
+                        onAuthError(msg)
+                    }
                 }
             )
         },
@@ -172,7 +175,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Tidak dapat membuka layar masuk Google tanpa konteks aktivitas.")
@@ -199,7 +202,11 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val detail = e.message?.takeIf { it.isNotBlank() }
+            onAuthCancelled(
+                if (detail != null) "Masuk Google dibatalkan ($detail)."
+                else "Masuk Google dibatalkan. Pastikan akun Google aktif & SHA-1 APK cocok dengan Firebase."
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
