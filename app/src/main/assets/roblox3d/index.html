@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dunia Blox 3D — Three.js + Cannon-es</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #5bb8ff;
+      font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', system-ui, -apple-system, sans-serif;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      outline: none;
+    }
+
+    /* Bold Cartoon Roblox-Style Text Outline */
+    .cartoon-text {
+      font-weight: 900;
+      letter-spacing: 0.4px;
+      text-shadow:
+        0 2.5px 0 #0f172a,
+        -1.5px -1.5px 0 #0f172a,
+        1.5px -1.5px 0 #0f172a,
+        -1.5px 1.5px 0 #0f172a,
+        1.5px 1.5px 0 #0f172a;
+    }
+
+    /* Top-Left Minimalist Cluster: Reset Character + Cartoon Coin/Cash + Quick Zone Switch */
+    .top-left-hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      z-index: 12;
+      pointer-events: none;
+    }
+    body.embedded-android .top-left-hud {
+      left: 64px; /* Leaves clean room for native Back button at top-left */
+    }
+    .top-left-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .btn-reset-char {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(8px);
+      color: #ffffff;
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+    .btn-reset-char:hover {
+      background: rgba(239, 68, 68, 0.85);
+    }
+    .btn-reset-char:active {
+      transform: scale(0.94);
+    }
+
+    .coin-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(8px);
+      padding: 6px 13px;
+      border-radius: 14px;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.20);
+      font-size: 15px;
+    }
+    .coin-count { color: #fde047; }
+    .cash-count { color: #4ade80; }
+
+    .zone-pills {
+      display: flex;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .btn-zone {
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #fff;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+    }
+    .btn-zone:active { transform: scale(0.94); }
+    .btn-obby { background: rgba(236, 72, 153, 0.82); }
+    .btn-tycoon { background: rgba(16, 185, 129, 0.82); }
+
+    /* Top-Right Transparent Roblox Leaderboard */
+    .leaderboard {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      width: 192px;
+      background: rgba(15, 23, 42, 0.44);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 12px;
+      padding: 8px 10px;
+      color: #f8fafc;
+      z-index: 11;
+      pointer-events: auto;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    }
+    .lb-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: rgba(226, 232, 240, 0.88);
+      padding-bottom: 5px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .lb-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .lb-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 6px;
+      border-radius: 7px;
+      color: rgba(255, 255, 255, 0.92);
+    }
+    .lb-row.me {
+      background: rgba(56, 189, 248, 0.28);
+      color: #ffffff;
+    }
+    .lb-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 112px;
+    }
+    .lb-score {
+      color: #fde047;
+      font-weight: 900;
+    }
+
+    /* Desktop Keyboard/Mouse Controls Hint (Hidden automatically on touch mobile/tablet) */
+    .controls-hint {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.56);
+      backdrop-filter: blur(6px);
+      color: #f1f5f9;
+      padding: 6px 14px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 700;
+      pointer-events: none;
+      white-space: nowrap;
+      z-index: 9;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    body.is-touch .controls-hint {
+      display: none;
+    }
+
+    /* Cartoon 'Stage Cleared!' / Coin Notification */
+    .stage-banner {
+      position: fixed;
+      top: 22%;
+      left: 50%;
+      transform: translate(-50%, -18px) scale(0.84);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 15;
+      text-align: center;
+      transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1.4, 0.36, 1);
+    }
+    .stage-banner.show {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+    }
+    .stage-title {
+      font-size: 30px;
+      color: #fde047;
+      line-height: 1.1;
+    }
+    .stage-sub {
+      margin-top: 4px;
+      font-size: 15px;
+      color: #ffffff;
+    }
+
+    /* Auto-detected Mobile/Tablet Touch Controls */
+    .touch-controls {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      right: 20px;
+      display: none; /* Hidden on desktop; enabled via body.is-touch */
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 13;
+    }
+    body.is-touch .touch-controls {
+      display: flex;
+    }
+    .joystick-base {
+      pointer-events: auto;
+      width: 124px;
+      height: 124px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.28);
+      backdrop-filter: blur(4px);
+      border: 2.5px solid rgba(255, 255, 255, 0.55);
+      position: relative;
+      touch-action: none;
+    }
+    .joystick-knob {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.78);
+      border: 2px solid rgba(15, 23, 42, 0.65);
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.26);
+    }
+    .jump-btn {
+      pointer-events: auto;
+      width: 86px;
+      height: 86px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.72);
+      background: rgba(34, 197, 94, 0.72);
+      backdrop-filter: blur(4px);
+      color: #fff;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 20px rgba(22, 163, 74, 0.38);
+      touch-action: none;
+      transition: transform 0.08s ease;
+    }
+    .jump-btn:active {
+      transform: scale(0.90);
+      background: rgba(22, 163, 74, 0.90);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas" tabindex="0"></canvas>
+
+  <!-- Top-Left: Reset Character + Cartoon Coins/Cash + Zone Teleport -->
+  <div class="top-left-hud">
+    <div class="top-left-row">
+      <button class="btn-reset-char" id="respawn-btn" type="button">↺ Reset Character</button>
+      <div class="coin-pill">
+        <span class="cartoon-text coin-count" id="stars-text">🪙 0/8</span>
+        <span class="cartoon-text cash-count" id="cash-text">$25</span>
+      </div>
+    </div>
+    <div class="zone-pills">
+      <button class="btn-zone btn-obby" id="tp-obby-btn" type="button">🌈 Obby</button>
+      <button class="btn-zone btn-tycoon" id="tp-tycoon-btn" type="button">🏭 Tycoon</button>
+    </div>
+  </div>
+
+  <!-- Top-Right: Transparent Roblox-style Leaderboard -->
+  <div class="leaderboard" id="leaderboard">
+    <div class="lb-header">
+      <span>Pemain</span>
+      <span>Skor</span>
+    </div>
+    <div class="lb-list" id="lb-list"></div>
+  </div>
+
+  <!-- Center Cartoon Notification Banner ('Stage Cleared!' / Coins) -->
+  <div class="stage-banner" id="stage-banner">
+    <div class="cartoon-text stage-title" id="stage-title">STAGE CLEARED!</div>
+    <div class="cartoon-text stage-sub" id="stage-sub">+100 Poin</div>
+  </div>
+
+  <!-- Desktop Hint -->
+  <div class="controls-hint">
+    WASD: Gerak • Spasi: Lompat • Klik-Kanan + Geser: Orbit Kamera • Scroll: Zoom
+  </div>
+
+  <!-- Mobile / Tablet Auto-Shown Touch Controls -->
+  <div class="touch-controls" id="touch-controls">
+    <div class="joystick-base" id="joystick-base">
+      <div class="joystick-knob" id="joystick-knob"></div>
+    </div>
+    <button class="jump-btn cartoon-text" id="jump-btn" type="button">
+      <span style="font-size:24px;line-height:1;">▲</span>
+      <span>LOMPAT</span>
+    </button>
+  </div>
+
+  <script type="module" src="./game.js"></script>
+</body>
+</html>

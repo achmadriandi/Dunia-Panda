@@ -242,7 +242,7 @@ test("Owner can create and list gameRecords across all new zones, updates are de
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 5000);
 
-  for (const [idx, zoneId] of ["obby", "tycoon", "disaster", "pets", "racing", "sandbox"].entries()) {
+  for (const [idx, zoneId] of ["blox_three", "obby", "tycoon", "disaster", "pets", "racing", "sandbox"].entries()) {
     await assertSucceeds(
       aliceDb
         .collection("users")

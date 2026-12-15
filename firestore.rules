@@ -52,6 +52,7 @@ service cloud.firestore {
 
     function isValidZone(zoneId) {
       return zoneId in [
+        'blox_three',
         'obby',
         'tycoon',
         'disaster',

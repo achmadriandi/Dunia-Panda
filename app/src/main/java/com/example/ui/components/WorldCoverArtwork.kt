@@ -25,7 +25,7 @@ fun WorldCoverArtwork(
     modifier: Modifier = Modifier
 ) {
     val drawableRes = when (zone) {
-        GameZone.OBBY -> R.drawable.img_world_obby
+        GameZone.BLOX_THREE, GameZone.OBBY -> R.drawable.img_world_obby
         GameZone.TYCOON -> R.drawable.img_world_tycoon
         GameZone.DISASTER -> R.drawable.img_world_disaster
         GameZone.PETS -> R.drawable.img_world_pets

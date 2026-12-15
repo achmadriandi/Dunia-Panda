@@ -50,6 +50,7 @@ import com.example.ui.screens.KitchenGameScreen
 import com.example.ui.screens.MarketGameScreen
 import com.example.ui.screens.ObbyParkourGameScreen
 import com.example.ui.screens.PetSimulatorGameScreen
+import com.example.ui.screens.RobloxWeb3DGameScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TurboKartGameScreen
 import com.example.ui.screens.TycoonFactoryGameScreen
@@ -65,6 +66,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 const val ROUTE_HOME = "home"
 const val ROUTE_WARDROBE = "wardrobe"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_BLOX_THREE = "blox_three"
 const val ROUTE_OBBY = "obby"
 const val ROUTE_TYCOON = "tycoon"
 const val ROUTE_DISASTER = "disaster"
@@ -207,6 +209,7 @@ fun DuniaPandaApp(currentUserId: String) {
                             recentRecords = recentRecords,
                             onOpenZone = { zone ->
                                 val route = when (zone) {
+                                    GameZone.BLOX_THREE -> ROUTE_BLOX_THREE
                                     GameZone.OBBY -> ROUTE_OBBY
                                     GameZone.TYCOON -> ROUTE_TYCOON
                                     GameZone.DISASTER -> ROUTE_DISASTER
@@ -247,6 +250,18 @@ fun DuniaPandaApp(currentUserId: String) {
                                 viewModel.updateSettings(name, haptics)
                             },
                             onResetProgress = { viewModel.resetProgress() },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(ROUTE_BLOX_THREE) {
+                        RobloxWeb3DGameScreen(
+                            pandaName = progress.pandaName,
+                            equippedAccessory = equipped,
+                            outfitColor = outfitColor,
+                            onGameCompleted = { zone, title, stars, sticker ->
+                                viewModel.recordMiniGameCompletion(zone, title, stars, sticker)
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }

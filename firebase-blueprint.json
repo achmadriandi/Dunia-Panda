@@ -48,7 +48,7 @@
         "userId": { "type": "string" },
         "zoneId": {
           "type": "string",
-          "enum": ["obby", "tycoon", "disaster", "pets", "racing", "sandbox", "kitchen", "clinic", "market", "coloring"]
+          "enum": ["blox_three", "obby", "tycoon", "disaster", "pets", "racing", "sandbox", "kitchen", "clinic", "market", "coloring"]
         },
         "title": { "type": "string" },
         "starsEarned": { "type": "integer" },

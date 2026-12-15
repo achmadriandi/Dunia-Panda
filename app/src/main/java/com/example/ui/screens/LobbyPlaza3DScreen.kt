@@ -96,6 +96,7 @@ fun LobbyPlaza3DBody(
 
     val portals = remember {
         listOf(
+            Portal3D(GameZone.BLOX_THREE, -2.0f, 3.6f, Color(0xFF06B6D4), "Three.js 3D"),
             Portal3D(GameZone.OBBY, -3.5f, -3.5f, Color(0xFFEC4899), "Obby 3D"),
             Portal3D(GameZone.TYCOON, 0f, -4.2f, HoneyGold, "Tycoon Boba"),
             Portal3D(GameZone.DISASTER, 3.5f, -3.5f, LavaRed, "Bencana 3D"),
@@ -355,15 +356,28 @@ fun LobbyPlaza3DBody(
                 }
             }
 
-            Button(
-                onClick = onOpenCatalog,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BloxBlue),
-                modifier = Modifier.testTag("lobby_open_catalog_btn")
-            ) {
-                Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("10 Dunia", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onEnterZone(GameZone.BLOX_THREE) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
+                    modifier = Modifier.testTag("lobby_open_threejs_btn")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Three.js 3D", fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = onOpenCatalog,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BloxBlue),
+                    modifier = Modifier.testTag("lobby_open_catalog_btn")
+                ) {
+                    Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("11 Dunia", fontWeight = FontWeight.Bold)
+                }
             }
         }
 

@@ -485,7 +485,7 @@ private fun HubTopHeader(
             }
             Column {
                 Text("Dunia Panda 3D", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                Text("Lobi 3D • 10 Dunia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Lobi 3D • 11 Dunia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -541,7 +541,7 @@ private fun DiscoverWorldsTab(
     onPlayZoneNow: (GameZone) -> Unit
 ) {
     val featuredZones = remember {
-        listOf(GameZone.OBBY, GameZone.TYCOON, GameZone.DISASTER, GameZone.PETS, GameZone.RACING, GameZone.SANDBOX)
+        listOf(GameZone.BLOX_THREE, GameZone.OBBY, GameZone.TYCOON, GameZone.DISASTER, GameZone.PETS, GameZone.RACING, GameZone.SANDBOX)
     }
     val matching = remember(searchQuery, selectedCategory) {
         val q = searchQuery.trim().lowercase()

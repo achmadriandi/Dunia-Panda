@@ -100,6 +100,17 @@ enum class GameZone(
     val activePlayersLabel: String,
     val rewardPreview: String
 ) {
+    BLOX_THREE(
+        id = "blox_three",
+        title = "Arena Blox 3D (Three.js)",
+        subtitle = "Classic Baseplate • Obby Melayang & Pabrik Tycoon!",
+        description = "Dunia WebGL 3D penuh bergaya Roblox Classic Baseplate dengan bayangan real-time! Taklukkan Obby neon melayang (lengkap dengan Kill Bricks & Checkpoint) serta bangun Pabrik Tycoon dengan dropper, conveyor, dan tombol injak hijau!",
+        howToPlay = "WASD/Joystick untuk berjalan, Spasi/Lompat untuk melompat, Klik-Kanan + Geser untuk putar kamera, dan Scroll untuk zoom!",
+        category = WorldCategory.OBBY,
+        ratingPercent = 99,
+        activePlayersLabel = "4.2rb",
+        rewardPreview = "+5 Bintang"
+    ),
     OBBY(
         id = "obby",
         title = "Obby Pelangi Mega",
