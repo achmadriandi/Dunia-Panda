@@ -68,9 +68,10 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
+        autoSignInJob = attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
@@ -226,6 +227,11 @@ fun AuthScreen(
                         )
                         Spacer(Modifier.height(14.dp))
                         GoogleSignInButton(
+                            onBeforeLaunch = {
+                                errorMessage = null
+                                autoSignInJob?.cancel()
+                                autoSignInJob = null
+                            },
                             onAuthSuccess = {
                                 errorMessage = null
                                 onAuthSuccess()

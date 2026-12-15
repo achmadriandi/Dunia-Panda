@@ -45,10 +45,10 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
-          if [ ! -f app/google-services.json ]; then
+          if [ ! -s app/google-services.json ]; then
             echo "ERROR: app/google-services.json tidak ditemukan."
             echo "Salin isi file app/google-services.json dari AI Studio, lalu simpan ke GitHub Repo -> Settings -> Secrets and variables -> Actions dengan nama GOOGLE_SERVICES_JSON."
             exit 1
@@ -71,7 +71,15 @@ jobs:
             echo "Salin isi penuh file debug.keystore.base64 (Ctrl+A lalu Ctrl+C) dari AI Studio ke GitHub Secret DEBUG_KEYSTORE_BASE64."
             exit 1
           fi
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
+          SHA1_LINE=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA-1:" | head -n 1)
+          echo "$SHA1_LINE"
+          SHA1_HEX=$(echo "$SHA1_LINE" | sed 's/.*SHA[^:]*:[[:space:]]*//' | tr -d ':' | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+          if ! grep -qi "$SHA1_HEX" app/google-services.json; then
+            echo "ERROR: SHA-1 debug.keystore ($SHA1_HEX) tidak ditemukan di app/google-services.json!"
+            echo "Pastikan app/google-services.json dan debug.keystore.base64 berasal dari proyek AI Studio yang sama."
+            exit 1
+          fi
+          echo "OK: SHA-1 debug.keystore ($SHA1_HEX) cocok dengan app/google-services.json."
 
       - name: Build Debug APK
         run: |
