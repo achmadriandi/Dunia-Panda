@@ -17,7 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
@@ -57,22 +59,31 @@ import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.Particle3D
 import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
 import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
 import com.example.ui.components.drawFlowerPatch3D
+import com.example.ui.components.drawParticles3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
+import com.example.ui.components.spawnBurst3D
+import com.example.ui.components.step3D
 import com.example.ui.theme.BambooGreen
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlin.random.Random
 
 private data class TowerBlock3D(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float, val color: Color)
 private data class Meteor3D(val wx: Float, val wy: Float, var wz: Float)
+private enum class SurvivalPowerType { SHIELD, HEART }
+private data class PowerOrb3D(val wx: Float, val wy: Float, val type: SurvivalPowerType)
 
 @Composable
 fun DisasterSurvivalGameScreen(
@@ -114,6 +125,16 @@ fun DisasterSurvivalGameScreen(
     var animTime by remember { mutableFloatStateOf(0f) }
 
     val meteors = remember { mutableStateListOf<Meteor3D>() }
+    val particles = remember { mutableStateListOf<Particle3D>() }
+    var powerOrb by remember { mutableStateOf<PowerOrb3D?>(PowerOrb3D(-2.2f, 2.2f, SurvivalPowerType.SHIELD)) }
+    var hasShield by remember { mutableStateOf(false) }
+    var dashTimer by remember { mutableFloatStateOf(0f) }
+    var dashCooldown by remember { mutableFloatStateOf(0f) }
+    var dashDirX by remember { mutableFloatStateOf(1f) }
+    var dashDirY by remember { mutableFloatStateOf(0f) }
+    var shakeTimer by remember { mutableFloatStateOf(0f) }
+    var orbSpawnTimer by remember { mutableFloatStateOf(6f) }
+
     var floodHeight by remember { mutableFloatStateOf(-0.2f) }
     var spawnAccum by remember { mutableFloatStateOf(0f) }
     var bonusStars by remember { mutableIntStateOf(0) }
@@ -126,15 +147,44 @@ fun DisasterSurvivalGameScreen(
     fun resetArena() {
         wave = 1; waveTimer = 10f; lives = 3; invuln = 0f
         pX = 0f; pY = 1.8f; pZ = 0f; velZ = 0f
-        meteors.clear(); floodHeight = -0.2f; bonusStars = 0
+        meteors.clear(); particles.clear(); floodHeight = -0.2f; bonusStars = 0
+        hasShield = false; dashTimer = 0f; dashCooldown = 0f; shakeTimer = 0f
+        powerOrb = PowerOrb3D(-2.2f, 2.2f, SurvivalPowerType.SHIELD)
+        orbSpawnTimer = 6f
         isFinished = false; didWinAll = false; rewardSent = false
         sessionId++
     }
 
+    fun triggerDash() {
+        if (dashCooldown > 0f || isFinished) return
+        dashTimer = 0.22f
+        dashCooldown = 1.5f
+        val mag = hypot(joyX, joyY)
+        if (mag > 0.15f) {
+            dashDirX = (joyX + joyY) / (mag * 1.4f)
+            dashDirY = (-joyX + joyY) / (mag * 1.4f)
+        } else {
+            dashDirX = 0.7f; dashDirY = 0.7f
+        }
+        particles.spawnBurst3D(pX, pY, pZ + 0.4f, ElectricCyan, 12, speed = 3.2f)
+        GameSoundEffects.playBounce()
+        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
     fun takeHit() {
         if (invuln > 0f || isFinished) return
+        if (hasShield) {
+            hasShield = false
+            invuln = 1.0f
+            shakeTimer = 0.18f
+            particles.spawnBurst3D(pX, pY, pZ + 0.6f, ElectricCyan, 16, speed = 4f)
+            GameSoundEffects.playBounce()
+            return
+        }
         lives -= 1
         invuln = 1.4f
+        shakeTimer = 0.30f
+        particles.spawnBurst3D(pX, pY, pZ + 0.5f, LavaRed, 18, speed = 4.2f)
         GameSoundEffects.playHit()
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if (lives <= 0) {
@@ -160,6 +210,10 @@ fun DisasterSurvivalGameScreen(
                 lastNanos = nanos
                 animTime += dt
                 if (invuln > 0f) invuln = (invuln - dt).coerceAtLeast(0f)
+                if (dashCooldown > 0f) dashCooldown = (dashCooldown - dt).coerceAtLeast(0f)
+                if (dashTimer > 0f) dashTimer = (dashTimer - dt).coerceAtLeast(0f)
+                if (shakeTimer > 0f) shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
+                particles.step3D(dt)
 
                 waveTimer -= dt
                 if (waveTimer <= 0f) {
@@ -167,6 +221,7 @@ fun DisasterSurvivalGameScreen(
                         wave += 1
                         waveTimer = 11f
                         meteors.clear()
+                        particles.spawnBurst3D(pX, pY, pZ + 0.8f, StarYellow, 20, speed = 4.5f)
                         GameSoundEffects.playCheckpoint()
                     } else {
                         isFinished = true
@@ -181,20 +236,25 @@ fun DisasterSurvivalGameScreen(
                     }
                 }
 
-                // Movement + cyclone wind in Wave 3
+                // Movement + Dash + cyclone wind in Wave 3
                 val wind = if (wave == 3) 0.75f else 0f
-                val vx = (joyX + joyY) * 3.4f + wind
-                val vy = (-joyX + joyY) * 3.4f
+                val boostSpeed = if (dashTimer > 0f) 9.5f else 0f
+                val vx = (joyX + joyY) * 3.6f + wind + dashDirX * boostSpeed
+                val vy = (-joyX + joyY) * 3.6f + dashDirY * boostSpeed
                 if (hypot(vx, vy) > 0.15f) {
-                    walkPhase += dt * 11f
+                    walkPhase += dt * (if (dashTimer > 0f) 20f else 11f)
                     pX = (pX + vx * dt).coerceIn(-4.8f, 4.8f)
                     pY = (pY + vy * dt).coerceIn(-4.8f, 4.8f)
+                    if (dashTimer > 0f && Random.nextFloat() < 0.6f) {
+                        particles.spawnBurst3D(pX, pY, pZ + 0.35f, ElectricCyan, 2, speed = 1.2f)
+                    }
                 }
 
                 if (jumpQueued && grounded) {
                     velZ = 6.9f
                     grounded = false
                     jumpQueued = false
+                    particles.spawnBurst3D(pX, pY, pZ + 0.1f, Color.White, 8, speed = 2.0f)
                     GameSoundEffects.playJump()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
@@ -223,7 +283,7 @@ fun DisasterSurvivalGameScreen(
                 // Wave hazards
                 if (wave == 1 || wave == 3) {
                     spawnAccum += dt
-                    val interval = if (wave == 1) 0.65f else 0.55f
+                    val interval = if (wave == 1) 0.62f else 0.52f
                     if (spawnAccum >= interval) {
                         spawnAccum = 0f
                         meteors.add(Meteor3D(Random.nextFloat() * 7.2f - 3.6f, Random.nextFloat() * 7.2f - 3.6f, 6.2f))
@@ -232,8 +292,10 @@ fun DisasterSurvivalGameScreen(
                 val mIter = meteors.listIterator()
                 while (mIter.hasNext()) {
                     val m = mIter.next()
-                    m.wz -= 4.2f * dt
+                    m.wz -= 4.4f * dt
                     if (m.wz <= 0.2f) {
+                        particles.spawnBurst3D(m.wx, m.wy, 0.25f, Color(0xFFF97316), 14, speed = 3.6f)
+                        shakeTimer = maxOf(shakeTimer, 0.10f)
                         if (hypot(pX - m.wx, pY - m.wy) < 1.05f && pZ < 1.2f) {
                             takeHit()
                         }
@@ -251,8 +313,32 @@ fun DisasterSurvivalGameScreen(
                     takeHit()
                 }
 
+                // Power-up orb pickup / respawn
+                val curOrb = powerOrb
+                if (curOrb != null) {
+                    if (hypot(pX - curOrb.wx, pY - curOrb.wy) < 0.9f) {
+                        if (curOrb.type == SurvivalPowerType.SHIELD) {
+                            hasShield = true
+                            particles.spawnBurst3D(curOrb.wx, curOrb.wy, 0.6f, ElectricCyan, 14, speed = 3.0f)
+                        } else {
+                            if (lives < 3) lives += 1 else bonusStars += 1
+                            particles.spawnBurst3D(curOrb.wx, curOrb.wy, 0.6f, Color(0xFFF43F5E), 14, speed = 3.0f)
+                        }
+                        GameSoundEffects.playUpgrade()
+                        powerOrb = null
+                        orbSpawnTimer = 7f
+                    }
+                } else {
+                    orbSpawnTimer -= dt
+                    if (orbSpawnTimer <= 0f) {
+                        val t = if (lives < 3 && Random.nextBoolean()) SurvivalPowerType.HEART else SurvivalPowerType.SHIELD
+                        powerOrb = PowerOrb3D(Random.nextFloat() * 6.4f - 3.2f, Random.nextFloat() * 6.4f - 3.2f, t)
+                    }
+                }
+
                 if (hypot(pX - starPos.x, pY - starPos.y) < 0.85f) {
                     bonusStars += 1
+                    particles.spawnBurst3D(starPos.x, starPos.y, 0.6f, StarYellow, 14, speed = 3.4f)
                     starPos = Offset(Random.nextFloat() * 7.6f - 3.8f, Random.nextFloat() * 7.6f - 3.8f)
                     GameSoundEffects.playCoin()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -275,7 +361,9 @@ fun DisasterSurvivalGameScreen(
     Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(skyColors))) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val scale = minOf(size.width, size.height) * 0.095f
-            val cam = Camera3D(pX * 0.65f, pY * 0.65f, pZ * 0.4f, size.width * 0.5f, size.height * 0.56f, scale)
+            val shakeX = if (shakeTimer > 0f) sin(animTime * 68f) * 9f * (shakeTimer / 0.3f) else 0f
+            val shakeY = if (shakeTimer > 0f) cos(animTime * 54f) * 6f * (shakeTimer / 0.3f) else 0f
+            val cam = Camera3D(pX * 0.65f, pY * 0.65f, pZ * 0.4f, size.width * 0.5f + shakeX, size.height * 0.56f + shakeY, scale)
 
             // 11x11 Island base
             for (gx in -5..5) {
@@ -285,11 +373,16 @@ fun DisasterSurvivalGameScreen(
                 }
             }
 
-            // Meteor Ground Target Shadows
+            // Telegraphed Red Laser Target Rings before Meteor Impact
             meteors.forEach { m ->
+                val progress = ((6.2f - m.wz) / 6.0f).coerceIn(0f, 1f)
                 val target = cam.project(m.wx, m.wy, 0.04f)
-                drawCircle(LavaRed.copy(alpha = 0.40f), scale * 0.62f, target)
-                drawCircle(LavaRed, scale * 0.62f, target, style = Stroke(width = 3f))
+                val skyTop = cam.project(m.wx, m.wy, m.wz)
+                val outerR = scale * 0.66f
+                drawCircle(LavaRed.copy(alpha = 0.16f + progress * 0.34f), outerR, target)
+                drawCircle(Color(0xFFFB7185), outerR * (1f - progress * 0.65f), target, style = Stroke(width = 3.5f))
+                drawCircle(LavaRed, outerR, target, style = Stroke(width = 3f))
+                drawLine(LavaRed.copy(alpha = 0.35f + progress * 0.45f), skyTop, target, strokeWidth = 3f)
             }
 
             val drawables = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
@@ -327,6 +420,14 @@ fun DisasterSurvivalGameScreen(
                 drawFloatingStar3D(cam, starPos.x, starPos.y, 0.55f, 0f, animTime)
             })
 
+            powerOrb?.let { orb ->
+                val orbColor = if (orb.type == SurvivalPowerType.SHIELD) ElectricCyan else Color(0xFFF43F5E)
+                val bob = 0.55f + sin(animTime * 4.5f) * 0.14f
+                drawables.add((orb.wx + orb.wy) to {
+                    drawPrism3D(cam, orb.wx - 0.25f, orb.wy - 0.25f, bob, 0.5f, 0.5f, 0.5f, orbColor, glowAlpha = 0.35f)
+                })
+            }
+
             meteors.forEach { m ->
                 drawables.add((m.wx + m.wy + m.wz * 0.1f) to {
                     drawPrism3D(cam, m.wx - 0.35f, m.wy - 0.35f, m.wz, 0.7f, 0.7f, 0.7f, LavaRed, glowAlpha = 0.35f)
@@ -336,11 +437,17 @@ fun DisasterSurvivalGameScreen(
             if (invuln <= 0f || ((invuln * 10).toInt() % 2 == 0)) {
                 val isMoving = hypot(joyX, joyY) > 0.1f
                 drawables.add((pX + pY + pZ * 0.1f + 0.05f) to {
+                    if (hasShield) {
+                        val pCenter = cam.project(pX, pY, pZ + 0.75f)
+                        drawCircle(ElectricCyan.copy(alpha = 0.22f), scale * 0.85f, pCenter)
+                        drawCircle(ElectricCyan, scale * 0.85f, pCenter, style = Stroke(width = 3.5f))
+                    }
                     drawRobloxCharacter3D(cam, pX, pY, pZ, groundBelowZ, walkPhase, isMoving, outfitColor, equippedAccessory, animTime)
                 })
             }
 
             drawables.sortedBy { it.first }.forEach { (_, fn) -> fn() }
+            drawParticles3D(cam, particles)
 
             // Translucent 3D Flood Water overlay during Wave 2
             if (floodHeight > 0.02f) {
@@ -373,10 +480,13 @@ fun DisasterSurvivalGameScreen(
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                     }
                 }
-                Surface(shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
-                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(shape = RoundedCornerShape(18.dp), color = Color(0xD90F172A), shadowElevation = 3.dp) {
+                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         repeat(3) { idx ->
-                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = if (idx < lives) LavaRed else Color(0xFFCBD5E1), modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = if (idx < lives) LavaRed else Color(0xFF475569), modifier = Modifier.size(20.dp))
+                        }
+                        if (hasShield) {
+                            Icon(Icons.Rounded.Shield, contentDescription = "Perisai Aktif", tint = ElectricCyan, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -413,16 +523,31 @@ fun DisasterSurvivalGameScreen(
         ) {
             VirtualAnalogJoystick(onMove = { x, y -> joyX = x; joyY = y })
 
-            Surface(
-                shape = CircleShape,
-                color = BambooGreen,
-                shadowElevation = 8.dp,
-                onClick = { jumpQueued = true },
-                modifier = Modifier.size(76.dp).clip(CircleShape).testTag("disaster_jump_btn")
-            ) {
-                Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
-                    Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (dashCooldown <= 0f) ElectricCyan else Color(0xFF64748B),
+                    shadowElevation = 6.dp,
+                    onClick = { triggerDash() },
+                    modifier = Modifier.size(60.dp).clip(CircleShape).testTag("disaster_dash_btn")
+                ) {
+                    Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = "Dash", tint = Color.White, modifier = Modifier.size(22.dp))
+                        Text("DASH", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = BambooGreen,
+                    shadowElevation = 8.dp,
+                    onClick = { jumpQueued = true },
+                    modifier = Modifier.size(76.dp).clip(CircleShape).testTag("disaster_jump_btn")
+                ) {
+                    Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                 }
             }
         }

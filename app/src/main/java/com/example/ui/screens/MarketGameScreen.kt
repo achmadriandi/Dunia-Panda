@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ShoppingBasket
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -61,8 +63,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
@@ -100,6 +104,7 @@ fun MarketGameScreen(
     val currentTargets = missions[missionIndex % missions.size]
     val basketCounts = remember { mutableStateMapOf<MarketItem, Int>() }
     var feedbackText by remember { mutableStateOf("Ketuk buah dan makanan sesuai daftar belanja Poko!") }
+    var streak by remember { mutableIntStateOf(0) }
     var showCelebration by remember { mutableStateOf(false) }
 
     val allCollected = currentTargets.all { (item, needed) -> (basketCounts[item] ?: 0) >= needed }
@@ -107,6 +112,7 @@ fun MarketGameScreen(
     fun resetMission(next: Boolean) {
         if (next) missionIndex = (missionIndex + 1) % missions.size
         basketCounts.clear()
+        streak = 0
         feedbackText = "Ketuk buah dan makanan sesuai daftar belanja Poko!"
         showCelebration = false
     }
@@ -128,7 +134,19 @@ fun MarketGameScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { resetMission(next = true) },
+                        onClick = { GameSoundEffects.toggleMute() },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "Suara"
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            GameSoundEffects.playTap()
+                            resetMission(next = true)
+                        },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Daftar Belanja Baru")
@@ -171,11 +189,28 @@ fun MarketGameScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Rounded.ShoppingBasket, contentDescription = null, tint = HoneyGold)
-                            Text("Daftar Belanja Poko", style = MaterialTheme.typography.titleLarge)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.ShoppingBasket, contentDescription = null, tint = HoneyGold)
+                                Text("Daftar Belanja Poko", style = MaterialTheme.typography.titleLarge)
+                            }
+                            if (streak >= 2) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFEF3C7)) {
+                                    Text(
+                                        text = "🔥 x$streak",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFB45309),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
 
                         FlowRow(
@@ -245,12 +280,17 @@ fun MarketGameScreen(
                                         .clickable {
                                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (needed == 0) {
+                                                streak = 0
+                                                GameSoundEffects.playHit()
                                                 feedbackText = "Wah, ${item.label} belum ada di daftar Poko!"
                                             } else if (current >= needed) {
+                                                GameSoundEffects.playTap()
                                                 feedbackText = "${item.label} sudah cukup di keranjang!"
                                             } else {
                                                 val nextCount = current + 1
                                                 basketCounts[item] = nextCount
+                                                streak += 1
+                                                GameSoundEffects.playCoin()
                                                 feedbackText = "Bagus! Kamu memasukkan ${item.label} ($nextCount/$needed) ke keranjang."
                                             }
                                         }
@@ -279,10 +319,12 @@ fun MarketGameScreen(
                     Button(
                         onClick = {
                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            GameSoundEffects.playVictory()
+                            val bonusStars = if (streak >= 4) 4L else 3L
                             onGameCompleted(
                                 GameZone.MARKET,
                                 "Belanja Cerdas #${missionIndex + 1}",
-                                3L,
+                                bonusStars,
                                 PandaSticker.SMART_SHOPPER
                             )
                             showCelebration = true

@@ -47,6 +47,11 @@ const soundBtn = document.getElementById('sound-btn');
 const tpObbyBtn = document.getElementById('tp-obby-btn');
 const tpTycoonBtn = document.getElementById('tp-tycoon-btn');
 const tpForestBtn = document.getElementById('tp-forest-btn');
+const themeBtn = document.getElementById('theme-btn');
+const stageLabelEl = document.getElementById('stage-label');
+const stageFillEl = document.getElementById('stage-fill');
+const comboBadgeEl = document.getElementById('combo-badge');
+const dashBtn = document.getElementById('dash-btn');
 
 let toastTimeout = null;
 function showToast(title, subtitle = '', titleColor = '#fde047') {
@@ -114,14 +119,26 @@ const SoundFX = (() => {
       }
       return muted;
     },
-    jump: () => playTone({ type: 'triangle', startFreq: 270, endFreq: 620, dur: 0.14, gain: 0.14 }),
+    jump: (isDouble = false) =>
+      playTone({
+        type: 'triangle',
+        startFreq: isDouble ? 420 : 270,
+        endFreq: isDouble ? 880 : 620,
+        dur: 0.14,
+        gain: 0.15
+      }),
+    dash: () => {
+      playTone({ type: 'sawtooth', startFreq: 180, endFreq: 760, dur: 0.16, gain: 0.11 });
+      playTone({ type: 'triangle', startFreq: 520, endFreq: 1120, dur: 0.15, gain: 0.12, delay: 0.03 });
+    },
     bounce: () => {
       playTone({ type: 'sine', startFreq: 220, endFreq: 980, dur: 0.26, gain: 0.18 });
       playTone({ type: 'triangle', startFreq: 440, endFreq: 1200, dur: 0.18, gain: 0.08, delay: 0.04 });
     },
-    coin: () => {
-      playTone({ type: 'sine', startFreq: 988, endFreq: 988, dur: 0.08, gain: 0.15 });
-      playTone({ type: 'sine', startFreq: 1319, endFreq: 1319, dur: 0.18, gain: 0.15, delay: 0.065 });
+    coin: (combo = 1) => {
+      const mul = Math.min(1.5, 1 + (combo - 1) * 0.09);
+      playTone({ type: 'sine', startFreq: 988 * mul, endFreq: 988 * mul, dur: 0.08, gain: 0.15 });
+      playTone({ type: 'sine', startFreq: 1319 * mul, endFreq: 1319 * mul, dur: 0.18, gain: 0.15, delay: 0.065 });
     },
     checkpoint: () => {
       playTone({ type: 'triangle', startFreq: 523, endFreq: 523, dur: 0.09, gain: 0.14, delay: 0 });
@@ -181,9 +198,24 @@ const rivalAdventurers = [
 ];
 let currentStageNum = 1;
 let starsCollected = 0;
+let comboCount = 0;
+let comboTimer = 0;
+let comboBonusPoints = 0;
+
+function updateStageProgressUI() {
+  const clamped = Math.min(7, Math.max(1, currentStageNum));
+  if (stageLabelEl) {
+    stageLabelEl.textContent = currentStageNum > 7 ? 'Juara 7/7 🏆' : `Tahap ${clamped}/7`;
+  }
+  if (stageFillEl) {
+    const pct = currentStageNum > 7 ? 100 : Math.round((clamped / 7) * 100);
+    stageFillEl.style.width = `${pct}%`;
+  }
+}
 
 function updateLeaderboardUI(starsCount, cashAmount) {
-  const playerScore = starsCount * 40 + (currentStageNum - 1) * 55 + Math.floor(cashAmount / 4);
+  const playerScore =
+    starsCount * 40 + (currentStageNum - 1) * 55 + Math.floor(cashAmount / 4) + comboBonusPoints;
   const rows = [
     { name: `${playerName} (Kamu)`, score: playerScore, isMe: true },
     ...rivalAdventurers.map((r) => ({ ...r, isMe: false }))
@@ -205,7 +237,7 @@ function updateLeaderboardUI(starsCount, cashAmount) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. THREE.JS SCENE, CRISP REAL-TIME SHADOWS, BLUE SKY & DISTANT FOG
+// 1. THREE.JS SCENE, CRISP REAL-TIME SHADOWS, SKY THEMES & SUN/MOON DISC
 // ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -219,7 +251,7 @@ scene.fog = new THREE.Fog(0x9bd7ff, 78, 220);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 360);
 
-const hemiLight = new THREE.HemisphereLight(0xeef8ff, 0x334155, 0.78);
+const hemiLight = new THREE.HemisphereLight(0xeef8ff, 0x334155, 0.82);
 hemiLight.position.set(0, 80, 0);
 scene.add(hemiLight);
 
@@ -238,6 +270,76 @@ dirLight.shadow.camera.bottom = -shadowExtent;
 dirLight.shadow.bias = -0.0004;
 scene.add(dirLight);
 scene.add(dirLight.target);
+
+// Glowing Celestial Sun / Moon Disc in Sky
+const skyOrbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+const skyOrb = new THREE.Mesh(new THREE.SphereGeometry(7.5, 18, 16), skyOrbMat);
+skyOrb.position.set(62, 68, -95);
+scene.add(skyOrb);
+
+const SKY_THEMES = [
+  {
+    id: 'day',
+    label: '☀️ Siang',
+    bg: 0x5bb8ff,
+    fog: 0x9bd7ff,
+    hemiSky: 0xeef8ff,
+    hemiGround: 0x334155,
+    hemiInt: 0.82,
+    dirColor: 0xfffdf2,
+    dirInt: 1.55,
+    orbColor: 0xfef08a
+  },
+  {
+    id: 'sunset',
+    label: '🌇 Senja',
+    bg: 0xfb7185,
+    fog: 0xfdba74,
+    hemiSky: 0xffedd5,
+    hemiGround: 0x4c1d95,
+    hemiInt: 0.78,
+    dirColor: 0xffb703,
+    dirInt: 1.45,
+    orbColor: 0xf97316
+  },
+  {
+    id: 'night',
+    label: '🌙 Neon',
+    bg: 0x0f172a,
+    fog: 0x1e1b4b,
+    hemiSky: 0x38bdf8,
+    hemiGround: 0x0f172a,
+    hemiInt: 0.62,
+    dirColor: 0xa5f3fc,
+    dirInt: 0.95,
+    orbColor: 0xe0f2fe
+  }
+];
+let skyThemeIdx = 0;
+
+function applySkyTheme(idx) {
+  const th = SKY_THEMES[idx % SKY_THEMES.length];
+  scene.background.setHex(th.bg);
+  scene.fog.color.setHex(th.fog);
+  hemiLight.color.setHex(th.hemiSky);
+  hemiLight.groundColor.setHex(th.hemiGround);
+  hemiLight.intensity = th.hemiInt;
+  dirLight.color.setHex(th.dirColor);
+  dirLight.intensity = th.dirInt;
+  skyOrbMat.color.setHex(th.orbColor);
+  if (themeBtn) themeBtn.textContent = th.label;
+}
+
+if (themeBtn) {
+  themeBtn.addEventListener('click', () => {
+    SoundFX.unlock();
+    skyThemeIdx = (skyThemeIdx + 1) % SKY_THEMES.length;
+    applySkyTheme(skyThemeIdx);
+    SoundFX.checkpoint();
+    showToast('SUASANA DIUBAH!', SKY_THEMES[skyThemeIdx].label, '#38bdf8');
+  });
+}
+updateStageProgressUI();
 
 // Procedural Roblox Classic Stud + Grid Texture
 function createStudTexture(baseHex, studHex, gridLineHex = 'rgba(0,0,0,0.16)') {
@@ -425,7 +527,24 @@ const animatedFlowers = [];
 const flyingCritters = [];
 const driftingClouds = [];
 const npcFriends = [];
+const boostRings = [];
 let trophyZone = null;
+
+function addBoostRing(x, y, z, rotY = 0, color = 0x22d3ee) {
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.75, 0.19, 10, 26),
+    new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.75,
+      roughness: 0.2
+    })
+  );
+  ring.position.set(x, y + 1.85, z);
+  ring.rotation.y = rotY;
+  scene.add(ring);
+  boostRings.push({ mesh: ring, pos: new THREE.Vector3(x, y + 1.85, z), cooldownAt: 0 });
+}
 
 function addStaticBlock({ x, y, z, w, h, d, color, studColor = null, kind = 'solid', emissive = 0x000000, emissiveIntensity = 0, studScale = 0.8, bounceVel = 22.5 }) {
   const hexStr = '#' + color.toString(16).padStart(6, '0');
@@ -811,9 +930,12 @@ const forestSign = createPriceSignSprite('HUTAN & MENARA', 'Ke Kiri (-X) ◀', '
 forestSign.position.set(-12.0, 3.2, 8.0);
 scene.add(forestSign);
 
-// Bonus coins in Spawn Park
+// Bonus coins + Neon Boost Rings in Spawn Park & Zone Paths
 addStarCollectible(-7.5, 1.6, 15.0);
 addStarCollectible(7.5, 1.6, 15.0);
+addBoostRing(0, 0.28, 2.2, 0, 0x22d3ee);
+addBoostRing(14.5, 0.0, 8.0, Math.PI / 2, 0x4ade80);
+addBoostRing(-14.5, 0.0, 8.0, Math.PI / 2, 0xf472b6);
 
 // ---------------- 3A. EPIC 7-STAGE FLOATING SKY OBBY (-Z: z = -5 .. -152) ----------------
 // Stage 1: Ascending Neon Rainbow Stairs
@@ -1449,10 +1571,30 @@ world.addBody(playerBody);
 let activeCheckpoint = checkpoints[0].pos.clone();
 let lastGroundedTime = 0;
 let jumpBufferTime = -999;
+let jumpsRemaining = 2;
+let doubleJumpSpin = 0;
+let dashTimer = 0;
+let dashCooldownUntil = 0;
 let walkPhase = 0;
 let currentYaw = 0;
 let isShattered = false;
 let respawnAtTime = 0;
+
+function triggerJetDash() {
+  const now = performance.now();
+  if (isShattered || now < dashCooldownUntil) return;
+  dashTimer = 0.28;
+  dashCooldownUntil = now + 1700;
+  SoundFX.dash();
+  document.body.classList.add('is-dashing');
+  if (dashBtn) dashBtn.classList.add('cooling');
+  const fwdX = -Math.sin(currentYaw);
+  const fwdZ = -Math.cos(currentYaw);
+  playerBody.velocity.x = fwdX * 22.0;
+  playerBody.velocity.z = fwdZ * 22.0;
+  if (playerBody.velocity.y < 2.2) playerBody.velocity.y = 2.6;
+  spawnParticleBurst(avatar.root.position, [0x22d3ee, 0xfacc15, 0xffffff], 12, 8.0);
+}
 
 function triggerShatterDeath() {
   if (isShattered) return;
@@ -1511,6 +1653,7 @@ playerBody.addEventListener('collide', (event) => {
   }
   if (contactNormal.dot(upAxis) > 0.45) {
     lastGroundedTime = performance.now();
+    jumpsRemaining = 2;
   }
   const kind = body?.userData?.kind;
   if (kind === 'bounce') {
@@ -1576,6 +1719,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
     jumpBufferTime = performance.now();
+  }
+  if ((e.key === 'Shift' || k === 'e') && !e.repeat) {
+    SoundFX.unlock();
+    triggerJetDash();
   }
 });
 
@@ -1685,6 +1832,18 @@ jumpBtn.addEventListener('click', () => {
   SoundFX.unlock();
   jumpBufferTime = performance.now();
 });
+
+if (dashBtn) {
+  dashBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    SoundFX.unlock();
+    triggerJetDash();
+  }, { passive: false });
+  dashBtn.addEventListener('click', () => {
+    SoundFX.unlock();
+    triggerJetDash();
+  });
+}
 
 let orbitTouchId = null;
 let prevTouchX = 0;
@@ -1935,8 +2094,49 @@ function animate(now) {
     world.raycastClosest(rayFrom, rayTo, { skipBackfaces: true }, rayResult);
     if (rayResult.hasHit && rayResult.body && rayResult.body.id !== playerBody.id) {
       lastGroundedTime = now;
+      jumpsRemaining = 2;
     }
     const isGrounded = (now - lastGroundedTime) < 130;
+
+    if (comboTimer > 0) {
+      comboTimer -= dt;
+      if (comboTimer <= 0) {
+        comboCount = 0;
+        if (comboBadgeEl) comboBadgeEl.classList.remove('active');
+      }
+    }
+
+    if (dashTimer > 0) {
+      dashTimer -= dt;
+      if (Math.random() < 0.65) {
+        spawnParticleBurst(avatar.root.position, [0x22d3ee, 0xffffff], 2, 3.5);
+      }
+      if (dashTimer <= 0) {
+        document.body.classList.remove('is-dashing');
+      }
+    }
+    if (dashBtn && now >= dashCooldownUntil) {
+      dashBtn.classList.remove('cooling');
+    }
+
+    for (const br of boostRings) {
+      br.mesh.rotation.z += dt * 1.9;
+      if (now > br.cooldownAt && avatar.root.position.distanceTo(br.pos) < 2.2) {
+        br.cooldownAt = now + 1100;
+        dashTimer = 0.42;
+        document.body.classList.add('is-dashing');
+        const fwdX = -Math.sin(currentYaw);
+        const fwdZ = -Math.cos(currentYaw);
+        playerBody.velocity.x = fwdX * 23.0;
+        playerBody.velocity.z = fwdZ * 23.0;
+        playerBody.velocity.y = Math.max(playerBody.velocity.y, 6.2);
+        comboBonusPoints += 25;
+        SoundFX.bounce();
+        spawnParticleBurst(br.pos, [0x22d3ee, 0xfacc15, 0xffffff], 14, 9.0);
+        updateLeaderboardUI(starsCollected, cash);
+        showToast('TURBO RING!', '+25 Skor Kecepatan!', '#22d3ee');
+      }
+    }
 
     let inputRight = (keys.d ? 1 : 0) - (keys.a ? 1 : 0) + touchJoyX;
     let inputForward = (keys.w ? 1 : 0) - (keys.s ? 1 : 0) - touchJoyY;
@@ -1946,7 +2146,7 @@ function animate(now) {
       inputForward /= inputLen;
     }
 
-    const moveSpeed = 9.8;
+    const moveSpeed = dashTimer > 0 ? 19.5 : 10.4;
     const fwdX = -Math.sin(camYaw);
     const fwdZ = -Math.cos(camYaw);
     const rightX = Math.cos(camYaw);
@@ -1955,16 +2155,28 @@ function animate(now) {
     const wishVX = (fwdX * inputForward + rightX * inputRight) * moveSpeed;
     const wishVZ = (fwdZ * inputForward + rightZ * inputRight) * moveSpeed;
 
-    const accel = isGrounded ? 16 : 8.5;
-    playerBody.velocity.x += (wishVX - playerBody.velocity.x) * Math.min(1, accel * dt);
-    playerBody.velocity.z += (wishVZ - playerBody.velocity.z) * Math.min(1, accel * dt);
+    if (dashTimer <= 0) {
+      const accel = isGrounded ? 17 : 9.0;
+      playerBody.velocity.x += (wishVX - playerBody.velocity.x) * Math.min(1, accel * dt);
+      playerBody.velocity.z += (wishVZ - playerBody.velocity.z) * Math.min(1, accel * dt);
+    }
 
-    if ((now - jumpBufferTime) < 140 && isGrounded) {
-      playerBody.velocity.y = 13.0;
-      jumpBufferTime = -999;
-      lastGroundedTime = 0;
-      SoundFX.jump();
-      spawnParticleBurst(new THREE.Vector3(playerBody.position.x, playerBody.position.y - 0.9, playerBody.position.z), [0xffffff, 0xe2e8f0], 5, 4.0);
+    if ((now - jumpBufferTime) < 140) {
+      if (isGrounded) {
+        playerBody.velocity.y = 13.4;
+        jumpBufferTime = -999;
+        lastGroundedTime = 0;
+        jumpsRemaining = 1;
+        SoundFX.jump(false);
+        spawnParticleBurst(new THREE.Vector3(playerBody.position.x, playerBody.position.y - 0.9, playerBody.position.z), [0xffffff, 0xe2e8f0], 5, 4.0);
+      } else if (jumpsRemaining > 0) {
+        playerBody.velocity.y = 12.6;
+        jumpBufferTime = -999;
+        jumpsRemaining = 0;
+        doubleJumpSpin = Math.PI * 2;
+        SoundFX.jump(true);
+        spawnParticleBurst(new THREE.Vector3(playerBody.position.x, playerBody.position.y - 0.7, playerBody.position.z), [0x38bdf8, 0xfacc15, 0xffffff], 10, 6.2);
+      }
     }
 
     world.step(1 / 60, dt, 3);
@@ -1984,7 +2196,13 @@ function animate(now) {
       while (diff < -Math.PI) diff += Math.PI * 2;
       currentYaw += diff * Math.min(1, 14 * dt);
     }
-    avatar.root.rotation.y = currentYaw;
+    if (doubleJumpSpin > 0) {
+      const spinStep = Math.min(doubleJumpSpin, dt * 15);
+      doubleJumpSpin -= spinStep;
+      avatar.root.rotation.y = currentYaw + doubleJumpSpin;
+    } else {
+      avatar.root.rotation.y = currentYaw;
+    }
 
     if (!isGrounded) {
       avatar.leftArmPivot.rotation.x += (-0.75 - avatar.leftArmPivot.rotation.x) * Math.min(1, 12 * dt);
@@ -2017,11 +2235,23 @@ function animate(now) {
         col.collected = true;
         col.mesh.visible = false;
         starsCollected += 1;
-        SoundFX.coin();
-        spawnParticleBurst(col.mesh.position, [0xfacc15, 0xfef08a, 0xffffff], 10, 7.0);
+        comboCount += 1;
+        comboTimer = 5.0;
+        const bonus = comboCount > 1 ? comboCount * 10 : 0;
+        comboBonusPoints += bonus;
+        if (comboBadgeEl) {
+          comboBadgeEl.textContent = `x${comboCount} COMBO`;
+          comboBadgeEl.classList.toggle('active', comboCount >= 2);
+        }
+        SoundFX.coin(comboCount);
+        spawnParticleBurst(col.mesh.position, [0xfacc15, 0xfef08a, 0xffffff], 12, 7.5);
         starsText.textContent = `🪙 ${starsCollected}/${collectibles.length}`;
         updateLeaderboardUI(starsCollected, cash);
-        showToast('+1 KOIN!', `Total Koin: ${starsCollected}/${collectibles.length}`, '#fde047');
+        showToast(
+          comboCount >= 2 ? `COMBO x${comboCount}!` : '+1 KOIN!',
+          `Koin: ${starsCollected}/${collectibles.length}${bonus > 0 ? ` (+${bonus} Bonus)` : ''}`,
+          '#fde047'
+        );
       }
     }
 
@@ -2036,8 +2266,9 @@ function animate(now) {
         if (activeCheckpoint.distanceTo(cp.pos) > 0.5) {
           activeCheckpoint = cp.pos.clone();
           currentStageNum = Math.max(currentStageNum, cp.num);
+          updateStageProgressUI();
           SoundFX.checkpoint();
-          spawnParticleBurst(cp.pos, [0x4ade80, 0xfacc15, 0xffffff], 12, 7.5);
+          spawnParticleBurst(cp.pos, [0x4ade80, 0xfacc15, 0xffffff], 14, 8.0);
           updateLeaderboardUI(starsCollected, cash);
           showToast('STAGE CLEARED!', `Checkpoint ${cp.num}/7 Tersimpan`, '#4ade80');
         }
@@ -2049,8 +2280,9 @@ function animate(now) {
       if (!trophyZone.reached && avatar.root.position.distanceTo(trophyZone.pos) < 2.5) {
         trophyZone.reached = true;
         currentStageNum = 8;
+        updateStageProgressUI();
         SoundFX.victory();
-        spawnParticleBurst(trophyZone.pos, [0xfacc15, 0xf43f5e, 0x38bdf8, 0x4ade80], 24, 11.0);
+        spawnParticleBurst(trophyZone.pos, [0xfacc15, 0xf43f5e, 0x38bdf8, 0x4ade80], 26, 11.5);
         updateLeaderboardUI(starsCollected, cash);
         showToast('STAGE CLEARED!', 'Semua 7 Tahap Obby Ditaklukkan!', '#fde047');
         if (window.AndroidBridge && typeof window.AndroidBridge.onGoalReached === 'function') {

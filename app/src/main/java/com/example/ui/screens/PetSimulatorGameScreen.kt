@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,13 +71,17 @@ import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.Particle3D
 import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
 import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFlowerPatch3D
+import com.example.ui.components.drawParticles3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
+import com.example.ui.components.spawnBurst3D
+import com.example.ui.components.step3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.ElectricCyan
@@ -151,8 +157,13 @@ fun PetSimulatorGameScreen(
     var walkPhase by remember { mutableFloatStateOf(0f) }
     var jumpQueued by remember { mutableStateOf(false) }
 
-    // Visual hit pulse for nodes
+    // Visual hit pulse, particles, Auto-Attack & Hyper Fever 2x
     var attackPulse by remember { mutableFloatStateOf(0f) }
+    var autoAttack by remember { mutableStateOf(false) }
+    var autoAccum by remember { mutableFloatStateOf(0f) }
+    var feverCharge by remember { mutableFloatStateOf(0f) }
+    var feverTimer by remember { mutableFloatStateOf(0f) }
+    val particles = remember { mutableStateListOf<Particle3D>() }
 
     val nodes = remember {
         mutableStateListOf(
@@ -166,7 +177,8 @@ fun PetSimulatorGameScreen(
     var isCompleted by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
 
-    val teamPower = ownedPets.sortedByDescending { it.power }.take(4).sumOf { it.power }
+    val basePower = ownedPets.sortedByDescending { it.power }.take(4).sumOf { it.power }
+    val teamPower = if (feverTimer > 0f) basePower * 2 else basePower
 
     // Nearest target within attack range (or closest overall)
     val nearestPair = nodes.mapIndexed { idx, node -> idx to hypot(node.wx - px, node.wy - py) }
@@ -178,6 +190,8 @@ fun PetSimulatorGameScreen(
     fun resetPetsGame() {
         gems = 20
         px = 0f; py = 2.8f; pz = 0f; vz = 0f; grounded = true
+        autoAttack = false; feverCharge = 0f; feverTimer = 0f
+        particles.clear()
         ownedPets.clear()
         ownedPets.add(SimPet("Anak Panda Mini", "Pemula", 6, Color(0xFF22C55E)))
         nodes.clear()
@@ -189,20 +203,35 @@ fun PetSimulatorGameScreen(
                 BreakableNode3D(4, "Permata Raja Pelangi", 0f, -2.8f, 1.32f, 220, 220, 180, GrapePurple, isBoss = true)
             )
         )
-        statusText = "Dekati peti/kristal 3D lalu tekan SERANG!"
+        statusText = "Dekati peti/kristal 3D lalu tekan SERANG atau aktifkan AUTO!"
         isCompleted = false
         rewardSent = false
     }
 
-    fun hitNode(index: Int) {
-        if (index !in nodes.indices) return
+    fun hitNode(index: Int, silent: Boolean = false) {
+        if (index !in nodes.indices || isCompleted) return
         val node = nodes[index]
         attackPulse = 0.25f
-        val nextHp = node.hp - teamPower
-        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val mult = if (feverTimer > 0f) 2 else 1
+        val dmg = basePower * mult
+        val nextHp = node.hp - dmg
+        particles.spawnBurst3D(node.wx, node.wy, 0.7f, node.color, 7, speed = 2.6f)
+        if (feverTimer <= 0f) {
+            feverCharge = (feverCharge + 0.14f).coerceAtMost(1f)
+            if (feverCharge >= 1f) {
+                feverTimer = 6.0f
+                feverCharge = 0f
+                particles.spawnBurst3D(px, py, pz + 0.8f, StarYellow, 20, speed = 4.2f)
+                GameSoundEffects.playUpgrade()
+                statusText = "🔥 HYPER FEVER 2X AKTIF! Serangan & Permata berlipat ganda!"
+            }
+        }
+        if (!silent && hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (nextHp <= 0) {
-            gems += node.rewardGems
-            statusText = "+${node.rewardGems} 💎 dari ${node.title}!"
+            val earned = node.rewardGems * mult
+            gems += earned
+            particles.spawnBurst3D(node.wx, node.wy, 0.9f, StarYellow, 18, speed = 4.0f)
+            statusText = "+$earned 💎 dari ${node.title}!"
             if (node.isBoss && !rewardSent) {
                 GameSoundEffects.playVictory()
                 rewardSent = true
@@ -222,7 +251,7 @@ fun PetSimulatorGameScreen(
                 )
             }
         } else {
-            GameSoundEffects.playTap()
+            if (!silent) GameSoundEffects.playTap()
             nodes[index] = node.copy(hp = nextHp)
         }
     }
@@ -232,6 +261,7 @@ fun PetSimulatorGameScreen(
         gems -= cost
         val pet = pool[Random.nextInt(pool.size)]
         ownedPets.add(pet)
+        particles.spawnBurst3D(px, py, pz + 0.7f, pet.color, 18, speed = 3.8f)
         statusText = "Menetas: ${pet.name} (${pet.rarity}, ATK +${pet.power})!"
         GameSoundEffects.playUpgrade()
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -249,6 +279,18 @@ fun PetSimulatorGameScreen(
                 lastNanos = nanos
                 animTime += dt
                 if (attackPulse > 0f) attackPulse = (attackPulse - dt).coerceAtLeast(0f)
+                if (feverTimer > 0f) feverTimer = (feverTimer - dt).coerceAtLeast(0f)
+                particles.step3D(dt)
+
+                if (autoAttack) {
+                    autoAccum += dt
+                    if (autoAccum >= 0.58f) {
+                        autoAccum = 0f
+                        val nIdx = nodes.mapIndexed { idx, node -> idx to hypot(node.wx - px, node.wy - py) }
+                            .minByOrNull { it.second }?.first ?: 0
+                        hitNode(nIdx, silent = true)
+                    }
+                }
 
                 val vx = (joyX + joyY) * 3.8f
                 val vy = (-joyX + joyY) * 3.8f
@@ -260,6 +302,7 @@ fun PetSimulatorGameScreen(
                     vz = 8.0f
                     grounded = false
                     jumpQueued = false
+                    particles.spawnBurst3D(px, py, 0.1f, Color.White, 8, speed = 2.0f)
                     GameSoundEffects.playJump()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
@@ -429,6 +472,22 @@ fun PetSimulatorGameScreen(
             })
 
             renderItems.sortedBy { it.first }.forEach { (_, drawFn) -> drawFn() }
+
+            // Glowing Energy Beams from orbiting pets to Target Crystal on attack!
+            if (attackPulse > 0f && targetNode != null) {
+                val targetCenter = cam.project(targetNode.wx, targetNode.wy, 0.6f)
+                activePets.forEachIndexed { idx, pet ->
+                    val angle = animTime * 2.2f + idx * (2f * Math.PI.toFloat() / activePets.size)
+                    val petX = px + cos(angle) * 1.15f
+                    val petY = py + sin(angle) * 1.15f
+                    val petZ = pz + 0.35f + abs(sin(animTime * 4.5f + idx)) * 0.16f
+                    val fromPt = cam.project(petX, petY, petZ)
+                    val beamColor = if (feverTimer > 0f) StarYellow else pet.color
+                    drawLine(beamColor.copy(alpha = 0.78f), fromPt, targetCenter, strokeWidth = 7f, cap = StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.9f), fromPt, targetCenter, strokeWidth = 2.5f, cap = StrokeCap.Round)
+                }
+            }
+            drawParticles3D(cam, particles)
         }
 
         // Top HUD + Target Crystal Health Bar
@@ -535,12 +594,25 @@ fun PetSimulatorGameScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF475569)
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = if (feverTimer > 0f) "🔥 FEVER 2X (${feverTimer.toInt() + 1}s)" else "⚡ Fever 2x",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (feverTimer > 0f) Color(0xFFD97706) else GrapePurple
+                            )
+                            LinearProgressIndicator(
+                                progress = { if (feverTimer > 0f) (feverTimer / 6f).coerceIn(0f, 1f) else feverCharge },
+                                color = if (feverTimer > 0f) StarYellow else GrapePurple,
+                                modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(4.dp))
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Bottom Controls: Hatchery + Owned Pets + 360° Joystick + Attack/Jump
+        // Bottom Controls: Hatchery + Owned Pets + 360° Joystick + Auto / Attack / Jump
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -609,21 +681,41 @@ fun PetSimulatorGameScreen(
                 )
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (autoAttack) StarYellow else Color(0xCC0F172A),
+                        shadowElevation = 6.dp,
+                        onClick = {
+                            autoAttack = !autoAttack
+                            GameSoundEffects.playTap()
+                        },
+                        modifier = Modifier.height(60.dp).testTag("pets_auto_btn")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Bolt, contentDescription = "Auto Serang", tint = if (autoAttack) Color(0xFF0F172A) else Color.White, modifier = Modifier.size(20.dp))
+                            Text("AUTO", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = if (autoAttack) Color(0xFF0F172A) else Color.White)
+                        }
+                    }
+
                     Button(
                         onClick = { hitNode(nearestIdx) },
                         shape = RoundedCornerShape(22.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (nearestDist < 2.6f) Color(0xFFF59E0B) else BloxBlue
+                            containerColor = if (feverTimer > 0f) Color(0xFFEA580C) else if (nearestDist < 2.6f) Color(0xFFF59E0B) else BloxBlue
                         ),
                         modifier = Modifier
                             .height(64.dp)
                             .testTag("pet_node_${targetNode?.id ?: 1}")
                     ) {
                         Icon(Icons.Rounded.Pets, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text("SERANG!", fontWeight = FontWeight.ExtraBold, color = Color.White)
                     }
 
@@ -632,7 +724,7 @@ fun PetSimulatorGameScreen(
                         color = BambooGreen,
                         shadowElevation = 6.dp,
                         modifier = Modifier
-                            .size(68.dp)
+                            .size(64.dp)
                             .clip(CircleShape)
                             .pointerInput(Unit) {
                                 detectTapGestures(onPress = { jumpQueued = true })
@@ -640,7 +732,7 @@ fun PetSimulatorGameScreen(
                             .testTag("pets_jump_btn")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(32.dp))
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                     }
                 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
@@ -56,14 +57,19 @@ import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.Particle3D
 import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
 import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawParticles3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
+import com.example.ui.components.spawnBurst3D
+import com.example.ui.components.step3D
 import com.example.ui.theme.BambooGreen
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
 import kotlin.math.hypot
@@ -163,9 +169,16 @@ fun ObbyParkourGameScreen(
     var joyX by remember { mutableFloatStateOf(0f) }
     var joyY by remember { mutableFloatStateOf(0f) }
     var jumpQueued by remember { mutableStateOf(false) }
+    var jumpsLeft by remember { mutableIntStateOf(2) }
+    var dashTimer by remember { mutableFloatStateOf(0f) }
+    var dashCooldown by remember { mutableFloatStateOf(0f) }
+    var shakeTimer by remember { mutableFloatStateOf(0f) }
+    var lastDirX by remember { mutableFloatStateOf(1f) }
+    var lastDirY by remember { mutableFloatStateOf(0f) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
     var animTime by remember { mutableFloatStateOf(0f) }
 
+    val particles = remember { mutableStateListOf<Particle3D>() }
     val collectedCoins = remember { mutableStateListOf<Int>() }
     var isCompleted by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
@@ -174,6 +187,11 @@ fun ObbyParkourGameScreen(
         pX = 0f; pY = 0f; pZ = 0.05f; velZ = 0f
         cpX = 0f; cpY = 0f; cpZ = 0.1f
         stageNum = 1
+        jumpsLeft = 2
+        dashTimer = 0f
+        dashCooldown = 0f
+        shakeTimer = 0f
+        particles.clear()
         collectedCoins.clear()
         isCompleted = false
         rewardSent = false
@@ -192,22 +210,42 @@ fun ObbyParkourGameScreen(
                 val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
                 lastNanos = nanos
                 animTime += dt
+                particles.step3D(dt)
+                if (dashCooldown > 0f) dashCooldown = (dashCooldown - dt).coerceAtLeast(0f)
+                if (shakeTimer > 0f) shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
 
-                val vx = (joyX + joyY) * 3.4f
-                val vy = (-joyX + joyY) * 3.4f
-                if (hypot(vx, vy) > 0.15f) {
+                val vx = (joyX + joyY) * 3.5f
+                val vy = (-joyX + joyY) * 3.5f
+                val mag = hypot(vx, vy)
+                if (mag > 0.15f) {
+                    lastDirX = vx / mag
+                    lastDirY = vy / mag
                     walkPhase += dt * 12f
                     pX += vx * dt
                     pY += vy * dt
                 }
+                if (dashTimer > 0f) {
+                    dashTimer = (dashTimer - dt).coerceAtLeast(0f)
+                    pX += lastDirX * 7.2f * dt
+                    pY += lastDirY * 7.2f * dt
+                    particles.spawnBurst3D(pX, pY, pZ + 0.4f, listOf(ElectricCyan, Color.White), count = 2, speed = 1.4f)
+                }
 
-                if (jumpQueued && grounded) {
-                    velZ = 6.9f
-                    grounded = false
-                    jumpQueued = false
-                    GameSoundEffects.playJump()
-                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                } else {
+                if (jumpQueued) {
+                    if (grounded) {
+                        velZ = 7.0f
+                        grounded = false
+                        jumpsLeft = 1
+                        GameSoundEffects.playJump()
+                        particles.spawnBurst3D(pX, pY, pZ + 0.1f, listOf(Color.White, Color(0xFFBAE6FD)), count = 6, speed = 2.0f)
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    } else if (jumpsLeft > 0) {
+                        velZ = 6.5f
+                        jumpsLeft = 0
+                        GameSoundEffects.playBounce()
+                        particles.spawnBurst3D(pX, pY, pZ + 0.1f, listOf(ElectricCyan, StarYellow, Color.White), count = 10, speed = 3.0f)
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     jumpQueued = false
                 }
 
@@ -255,20 +293,27 @@ fun ObbyParkourGameScreen(
                     pZ = bestTop
                     when (landed.kind) {
                         Obby3DKind.LAVA -> {
+                            particles.spawnBurst3D(pX, pY, pZ + 0.4f, listOf(LavaRed, Color(0xFFF97316), StarYellow), count = 14, speed = 4.2f)
+                            shakeTimer = 0.28f
                             pX = cpX; pY = cpY; pZ = cpZ; velZ = 0f
+                            jumpsLeft = 2
                             GameSoundEffects.playHit()
                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                         Obby3DKind.BOUNCE -> {
-                            velZ = 9.4f
+                            velZ = 9.5f
                             grounded = false
+                            jumpsLeft = 1
+                            particles.spawnBurst3D(pX, pY, pZ + 0.2f, listOf(ElectricCyan, Color.White), count = 10, speed = 3.5f)
                             GameSoundEffects.playBounce()
                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                         Obby3DKind.FINISH -> {
                             velZ = 0f
                             grounded = true
+                            jumpsLeft = 2
                             isCompleted = true
+                            particles.spawnBurst3D(pX, pY, pZ + 0.5f, listOf(StarYellow, BambooGreen, Color(0xFFEC4899)), count = 20, speed = 4.8f)
                             GameSoundEffects.playVictory()
                             if (!rewardSent) {
                                 rewardSent = true
@@ -284,6 +329,7 @@ fun ObbyParkourGameScreen(
                         else -> {
                             velZ = 0f
                             grounded = true
+                            jumpsLeft = 2
                         }
                     }
                 } else {
@@ -294,6 +340,7 @@ fun ObbyParkourGameScreen(
                 coins.forEachIndexed { idx, c ->
                     if (!collectedCoins.contains(idx) && hypot(pX - c.x, pY - c.y) < 0.85f && kotlin.math.abs(pZ - c.z) < 1.3f) {
                         collectedCoins.add(idx)
+                        particles.spawnBurst3D(c.x, c.y, c.z, listOf(StarYellow, Color.White), count = 10, speed = 3.2f)
                         GameSoundEffects.playCoin()
                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
@@ -301,7 +348,9 @@ fun ObbyParkourGameScreen(
 
                 // Fell off sky tower -> respawn at last checkpoint
                 if (pZ < -3.5f) {
+                    shakeTimer = 0.25f
                     pX = cpX; pY = cpY; pZ = cpZ; velZ = 0f
+                    jumpsLeft = 2
                     GameSoundEffects.playHit()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
@@ -316,11 +365,12 @@ fun ObbyParkourGameScreen(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val scale = minOf(size.width, size.height) * 0.105f
+            val shakeX = if (shakeTimer > 0f) sin(animTime * 60f) * 10f else 0f
             val cam = Camera3D(
                 camX = pX,
                 camY = pY,
                 camZ = pZ * 0.72f,
-                centerX = size.width * 0.5f,
+                centerX = size.width * 0.5f + shakeX,
                 centerY = size.height * 0.54f,
                 scale = scale
             )
@@ -364,7 +414,6 @@ fun ObbyParkourGameScreen(
                 })
             }
 
-            // Scenic trees on start island + fluttering sky butterflies
             drawables.add((-1.2f + 1.2f) to {
                 drawTree3D(cam, -1.0f, 1.1f, 0f, animTime, TreeKind3D.OAK, 0.72f)
                 drawButterfly3D(cam, pX, pY, pZ + 2.2f, 2.4f, 1.3f, animTime, Color(0xFFF472B6))
@@ -396,6 +445,7 @@ fun ObbyParkourGameScreen(
             })
 
             drawables.sortedBy { it.first }.forEach { (_, fn) -> fn() }
+            drawParticles3D(cam, particles)
         }
 
         // Top HUD
@@ -453,7 +503,7 @@ fun ObbyParkourGameScreen(
             }
         }
 
-        // Bottom 360 Joystick + Jump
+        // Bottom 360 Joystick + Dash + Double-Jump
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -465,20 +515,46 @@ fun ObbyParkourGameScreen(
         ) {
             VirtualAnalogJoystick(onMove = { x, y -> joyX = x; joyY = y }, modifier = Modifier.testTag("obby_joystick"))
 
-            Surface(
-                shape = CircleShape,
-                color = BambooGreen,
-                shadowElevation = 8.dp,
-                onClick = { jumpQueued = true },
-                modifier = Modifier.size(76.dp).clip(CircleShape).testTag("obby_jump_btn")
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (dashCooldown <= 0f) ElectricCyan else Color(0xFF64748B),
+                    shadowElevation = 6.dp,
+                    onClick = {
+                        if (dashCooldown <= 0f) {
+                            dashTimer = 0.22f
+                            dashCooldown = 1.6f
+                            GameSoundEffects.playBounce()
+                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    },
+                    modifier = Modifier.size(60.dp).clip(CircleShape).testTag("obby_dash_btn")
                 ) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
-                    Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = "Dash", tint = Color.White, modifier = Modifier.size(22.dp))
+                        Text("DASH", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = BambooGreen,
+                    shadowElevation = 8.dp,
+                    onClick = { jumpQueued = true },
+                    modifier = Modifier.size(76.dp).clip(CircleShape).testTag("obby_jump_btn")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                 }
             }
         }

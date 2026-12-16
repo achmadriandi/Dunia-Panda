@@ -69,14 +69,18 @@ import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.Particle3D
 import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
 import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
 import com.example.ui.components.drawFlowerPatch3D
+import com.example.ui.components.drawParticles3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
+import com.example.ui.components.spawnBurst3D
+import com.example.ui.components.step3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.ElectricCyan
@@ -171,7 +175,9 @@ fun BlockBuilderGameScreen(
     var joyY by remember { mutableFloatStateOf(0f) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
     var jumpQueued by remember { mutableStateOf(false) }
+    var boostTimer by remember { mutableFloatStateOf(0f) }
     val collectedCoins = remember { mutableStateListOf<Int>() }
+    val particles = remember { mutableStateListOf<Particle3D>() }
 
     var isCompleted by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
@@ -209,11 +215,14 @@ fun BlockBuilderGameScreen(
                 val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
                 lastNanos = nanos
                 animTime += dt
+                if (boostTimer > 0f) boostTimer = (boostTimer - dt).coerceAtLeast(0f)
+                particles.step3D(dt)
 
                 if (!isPlayMode) return@withFrameNanos
 
-                val vx = (joyX + joyY) * 3.4f
-                val vy = (-joyX + joyY) * 3.4f
+                val moveSpeed = if (boostTimer > 0f) 5.2f else 3.4f
+                val vx = (joyX + joyY) * moveSpeed
+                val vy = (-joyX + joyY) * moveSpeed
                 px = (px + vx * dt).coerceIn(0.2f, GRID_N - 0.2f)
                 py = (py + vy * dt).coerceIn(0.2f, GRID_N - 0.2f)
                 if (hypot(joyX, joyY) > 0.1f) walkPhase += dt * 11f
@@ -222,6 +231,7 @@ fun BlockBuilderGameScreen(
                     vz = 8.4f
                     grounded = false
                     jumpQueued = false
+                    particles.spawnBurst3D(px, py, pz + 0.1f, Color.White, 8, speed = 2.0f)
                     GameSoundEffects.playJump()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
@@ -238,9 +248,12 @@ fun BlockBuilderGameScreen(
                     grounded = true
                     if (surfaceKind == SandboxBlock3D.BOUNCE) {
                         vz = 11.4f
+                        boostTimer = 1.6f
                         grounded = false
+                        particles.spawnBurst3D(px, py, pz + 0.2f, ElectricCyan, 14, speed = 3.4f)
                         GameSoundEffects.playBounce()
                     } else if (surfaceKind == SandboxBlock3D.LAVA) {
+                        particles.spawnBurst3D(px, py, pz + 0.4f, LavaRed, 16, speed = 3.8f)
                         GameSoundEffects.playHit()
                         px = 0.5f; py = 6.5f; pz = topZAt(0.5f, 6.5f).first + 0.2f; vz = 0f
                     }
@@ -256,6 +269,7 @@ fun BlockBuilderGameScreen(
                 val col = columns[idx]
                 if (col.kind == SandboxBlock3D.COIN && !collectedCoins.contains(idx)) {
                     collectedCoins.add(idx)
+                    particles.spawnBurst3D(gx + 0.5f, gy + 0.5f, pz + 0.8f, StarYellow, 14, speed = 3.2f)
                     GameSoundEffects.playCoin()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else if (col.kind == SandboxBlock3D.GOAL && abs(pz - (col.height - 1).coerceAtLeast(0)) < 1.3f) {
@@ -316,7 +330,7 @@ fun BlockBuilderGameScreen(
                             }
                             bestCell?.let { (idx, _) ->
                                 val cur = columns[idx]
-                                columns[idx] = when (selectedBrush) {
+                                val updated = when (selectedBrush) {
                                     SandboxBlock3D.EMPTY -> {
                                         val nh = (cur.height - 1).coerceAtLeast(0)
                                         if (nh == 0) VoxelColumn() else cur.copy(height = nh)
@@ -329,6 +343,11 @@ fun BlockBuilderGameScreen(
                                         VoxelColumn(height = nextH, kind = selectedBrush)
                                     }
                                 }
+                                columns[idx] = updated
+                                val gx = (idx % GRID_N) + 0.5f
+                                val gy = (idx / GRID_N) + 0.5f
+                                val pCol = if (selectedBrush == SandboxBlock3D.EMPTY) Color(0xFF94A3B8) else selectedBrush.color
+                                particles.spawnBurst3D(gx, gy, updated.height.toFloat(), pCol, 10, speed = 2.5f)
                                 GameSoundEffects.playTap()
                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
@@ -447,6 +466,7 @@ fun BlockBuilderGameScreen(
             }
 
             renderItems.sortedBy { it.first }.forEach { (_, drawFn) -> drawFn() }
+            drawParticles3D(cam, particles)
         }
 
         // Top Header & Template Presets

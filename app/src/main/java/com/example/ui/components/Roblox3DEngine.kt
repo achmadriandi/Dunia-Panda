@@ -510,3 +510,97 @@ fun Color.lighten(factor: Float): Color {
         alpha
     )
 }
+
+data class Particle3D(
+    var wx: Float,
+    var wy: Float,
+    var wz: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    var life: Float,
+    val maxLife: Float,
+    val color: Color,
+    val size: Float = 0.16f
+)
+
+fun MutableList<Particle3D>.spawnBurst3D(
+    wx: Float,
+    wy: Float,
+    wz: Float,
+    colors: List<Color>,
+    count: Int = 10,
+    speed: Float = 3.2f
+) {
+    for (i in 0 until count) {
+        val angle = (i.toFloat() / count.coerceAtLeast(1)) * 6.283f + (i % 3) * 0.35f
+        val horiz = speed * (0.45f + ((i * 37) % 10) * 0.06f)
+        add(
+            Particle3D(
+                wx = wx,
+                wy = wy,
+                wz = wz,
+                vx = cos(angle) * horiz,
+                vy = sin(angle) * horiz,
+                vz = 2.0f + ((i * 19) % 10) * 0.32f,
+                life = 0.55f,
+                maxLife = 0.55f,
+                color = colors[i % colors.size],
+                size = 0.14f + (i % 3) * 0.04f
+            )
+        )
+    }
+    if (size > 90) {
+        subList(0, size - 90).clear()
+    }
+}
+
+fun MutableList<Particle3D>.spawnBurst3D(
+    wx: Float,
+    wy: Float,
+    wz: Float,
+    color: Color,
+    count: Int = 10,
+    speed: Float = 3.2f
+) = spawnBurst3D(wx, wy, wz, listOf(color, Color.White), count, speed)
+
+fun MutableList<Particle3D>.step3D(dt: Float) {
+    val iter = listIterator()
+    while (iter.hasNext()) {
+        val p = iter.next()
+        p.life -= dt
+        if (p.life <= 0f) {
+            iter.remove()
+        } else {
+            p.vz -= 9.5f * dt
+            p.wx += p.vx * dt
+            p.wy += p.vy * dt
+            p.wz = (p.wz + p.vz * dt).coerceAtLeast(0.05f)
+        }
+    }
+}
+
+fun DrawScope.drawParticles3D(cam: Camera3D, particles: List<Particle3D>) {
+    particles.forEach { p ->
+        val pt = cam.project(p.wx, p.wy, p.wz)
+        val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
+        val r = (cam.scale * p.size * (0.4f + 0.6f * alpha)).coerceAtLeast(2f)
+        drawCircle(p.color.copy(alpha = alpha * 0.4f), r * 1.6f, pt)
+        drawCircle(p.color.copy(alpha = alpha), r, pt)
+    }
+}
+
+fun DrawScope.drawBoostPad3D(
+    cam: Camera3D,
+    wx: Float,
+    wy: Float,
+    wz: Float,
+    animTime: Float,
+    color: Color = Color(0xFF22D3EE)
+) {
+    val pulse = 0.25f + 0.18f * sin(animTime * 6f)
+    drawPrism3D(cam, wx - 0.52f, wy - 0.52f, wz, 1.04f, 1.04f, 0.10f, color, glowAlpha = pulse)
+    val c = cam.project(wx, wy, wz + 0.15f)
+    drawCircle(Color.White.copy(alpha = 0.5f + pulse), cam.scale * 0.22f, c, style = Stroke(width = 3f))
+}
+

@@ -28,7 +28,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -68,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
@@ -89,7 +93,8 @@ private enum class ColoringTemplate(val label: String) {
 private data class DrawStroke(
     val points: List<Offset>,
     val color: Color,
-    val width: Float
+    val width: Float,
+    val isNeon: Boolean = false
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -116,6 +121,7 @@ fun ColoringStudioScreen(
     }
     var selectedColor by remember { mutableStateOf(palette.first()) }
     var brushWidth by remember { mutableFloatStateOf(22f) }
+    var neonMode by remember { mutableStateOf(false) }
     val strokes = remember { mutableStateListOf<DrawStroke>() }
     val activePoints = remember { mutableStateListOf<Offset>() }
     var showCelebration by remember { mutableStateOf(false) }
@@ -137,7 +143,21 @@ fun ColoringStudioScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
+                        onClick = { GameSoundEffects.toggleMute() },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "Suara"
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (strokes.isNotEmpty()) {
+                                strokes.removeAt(strokes.lastIndex)
+                                GameSoundEffects.playTap()
+                            }
+                        },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("coloring_undo_button")
@@ -145,7 +165,10 @@ fun ColoringStudioScreen(
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Urungkan")
                     }
                     IconButton(
-                        onClick = { strokes.clear() },
+                        onClick = {
+                            strokes.clear()
+                            GameSoundEffects.playTap()
+                        },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("coloring_clear_button")
@@ -199,7 +222,7 @@ fun ColoringStudioScreen(
                 // Drawing Canvas
                 Card(
                     shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(containerColor = if (neonMode) Color(0xFF0F172A) else Color.White),
                     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -209,7 +232,7 @@ fun ColoringStudioScreen(
                             .height(300.dp)
                             .clip(RoundedCornerShape(28.dp))
                             .testTag("coloring_canvas")
-                            .pointerInput(selectedColor, brushWidth) {
+                            .pointerInput(selectedColor, brushWidth, neonMode) {
                                 detectDragGestures(
                                     onDragStart = { start ->
                                         activePoints.clear()
@@ -225,10 +248,12 @@ fun ColoringStudioScreen(
                                                 DrawStroke(
                                                     points = activePoints.toList(),
                                                     color = selectedColor,
-                                                    width = brushWidth
+                                                    width = brushWidth,
+                                                    isNeon = neonMode
                                                 )
                                             )
                                             activePoints.clear()
+                                            GameSoundEffects.playTap()
                                         }
                                     },
                                     onDragCancel = {
@@ -238,9 +263,11 @@ fun ColoringStudioScreen(
                             }
                     ) {
                         // Draw User Strokes Underneath Outlines
-                        val drawLineList = { pts: List<Offset>, color: Color, width: Float ->
+                        val drawLineList = { pts: List<Offset>, color: Color, width: Float, isNeon: Boolean ->
                             if (pts.size == 1) {
+                                if (isNeon) drawCircle(color.copy(alpha = 0.28f), width * 0.9f, pts.first())
                                 drawCircle(color, width / 2f, pts.first())
+                                if (isNeon) drawCircle(Color.White.copy(alpha = 0.7f), width * 0.2f, pts.first())
                             } else if (pts.size > 1) {
                                 val path = Path().apply {
                                     moveTo(pts.first().x, pts.first().y)
@@ -248,22 +275,36 @@ fun ColoringStudioScreen(
                                         lineTo(pts[i].x, pts[i].y)
                                     }
                                 }
+                                if (isNeon) {
+                                    drawPath(
+                                        path = path,
+                                        color = color.copy(alpha = 0.28f),
+                                        style = Stroke(width = width * 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    )
+                                }
                                 drawPath(
                                     path = path,
                                     color = color,
                                     style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
+                                if (isNeon) {
+                                    drawPath(
+                                        path = path,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        style = Stroke(width = width * 0.35f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    )
+                                }
                             }
                         }
 
-                        strokes.forEach { s -> drawLineList(s.points, s.color, s.width) }
-                        drawLineList(activePoints, selectedColor, brushWidth)
+                        strokes.forEach { s -> drawLineList(s.points, s.color, s.width, s.isNeon) }
+                        drawLineList(activePoints, selectedColor, brushWidth, neonMode)
 
                         // Draw Crisp Template Outline On Top
                         val cx = size.width / 2f
                         val cy = size.height / 2f
                         val outlineStroke = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        val outlineColor = Color(0xFF282C34)
+                        val outlineColor = if (neonMode) Color(0xFFE2E8F0) else Color(0xFF282C34)
 
                         when (template) {
                             ColoringTemplate.ROCKET -> {
@@ -338,32 +379,50 @@ fun ColoringStudioScreen(
                                 .testTag("color_swatch_$index")
                                 .clickable {
                                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    GameSoundEffects.playTap()
                                     selectedColor = color
                                 }
                         )
                     }
                 }
 
-                // Brush size
+                // Brush size + Neon Glow mode toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf("Kecil" to 12f, "Sedang" to 22f, "Besar" to 36f).forEach { (label, w) ->
                         FilterChip(
                             selected = brushWidth == w,
-                            onClick = { brushWidth = w },
-                            label = { Text("Kuas $label") },
+                            onClick = {
+                                GameSoundEffects.playTap()
+                                brushWidth = w
+                            },
+                            label = { Text(label) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                         )
                     }
+                    FilterChip(
+                        selected = neonMode,
+                        onClick = {
+                            GameSoundEffects.playUpgrade()
+                            neonMode = !neonMode
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Neon") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("coloring_neon_chip")
+                    )
                 }
 
                 Button(
                     onClick = {
                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        GameSoundEffects.playVictory()
                         onGameCompleted(
                             GameZone.COLORING,
                             "Lukisan ${template.label}",

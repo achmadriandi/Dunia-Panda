@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Factory
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -31,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -63,19 +67,25 @@ import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.Particle3D
 import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
 import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
 import com.example.ui.components.drawFlowerPatch3D
+import com.example.ui.components.drawParticles3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
+import com.example.ui.components.spawnBurst3D
+import com.example.ui.components.step3D
 import com.example.ui.theme.BambooGreen
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GrapePurple
 import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.StarYellow
 import kotlin.math.hypot
+import kotlin.math.sin
 
 private data class TycoonPad3D(
     val id: String,
@@ -115,6 +125,10 @@ fun TycoonFactoryGameScreen(
     var vaultStored by remember { mutableIntStateOf(20) }
     val owned = remember { mutableStateListOf<String>() }
     val cubes = remember { mutableStateListOf<BobaCube3D>() }
+    val particles = remember { mutableStateListOf<Particle3D>() }
+
+    var overclockTimer by remember { mutableFloatStateOf(0f) }
+    var overclockCooldown by remember { mutableFloatStateOf(0f) }
 
     var pX by remember { mutableFloatStateOf(0f) }
     var pY by remember { mutableFloatStateOf(1.2f) }
@@ -130,13 +144,24 @@ fun TycoonFactoryGameScreen(
     var isCompleted by remember { mutableStateOf(false) }
     var rewardSent by remember { mutableStateOf(false) }
 
-    val incomePerSec = 5 + pads.filter { owned.contains(it.id) }.sumOf { it.incomeBonus }
+    val baseIncomePerSec = 5 + pads.filter { owned.contains(it.id) }.sumOf { it.incomeBonus }
+    val incomePerSec = if (overclockTimer > 0f) baseIncomePerSec * 2 else baseIncomePerSec
     val hasLaser = owned.contains("laser_x2")
+
+    fun triggerOverclock() {
+        if (overclockCooldown > 0f || isCompleted) return
+        overclockTimer = 6.0f
+        overclockCooldown = 10.0f
+        particles.spawnBurst3D(pX, pY, pZ + 0.8f, StarYellow, 18, speed = 3.8f)
+        GameSoundEffects.playUpgrade()
+        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
 
     fun tryPurchase(pad: TycoonPad3D) {
         if (owned.contains(pad.id) || cash < pad.cost) return
         cash -= pad.cost
         owned.add(pad.id)
+        particles.spawnBurst3D(pad.wx, pad.wy, 0.9f, pad.color, 20, speed = 4.2f)
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if (pad.id == "royal_statue" && !rewardSent) {
             GameSoundEffects.playVictory()
@@ -152,8 +177,11 @@ fun TycoonFactoryGameScreen(
         cash = 35
         vaultStored = 20
         vaultBuffer = 0f
+        overclockTimer = 0f
+        overclockCooldown = 0f
         owned.clear()
         cubes.clear()
+        particles.clear()
         pX = 0f; pY = 1.2f; pZ = 0f
         isCompleted = false
         rewardSent = false
@@ -171,6 +199,9 @@ fun TycoonFactoryGameScreen(
                 val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
                 lastNanos = nanos
                 animTime += dt
+                if (overclockTimer > 0f) overclockTimer = (overclockTimer - dt).coerceAtLeast(0f)
+                if (overclockCooldown > 0f) overclockCooldown = (overclockCooldown - dt).coerceAtLeast(0f)
+                particles.step3D(dt)
 
                 // Walk 3D character
                 val vx = (joyX + joyY) * 3.2f
@@ -183,6 +214,7 @@ fun TycoonFactoryGameScreen(
                 if (jumpRequest && pZ <= 0.01f) {
                     velZ = 6.0f
                     jumpRequest = false
+                    particles.spawnBurst3D(pX, pY, 0.1f, Color.White, 6, speed = 1.8f)
                     GameSoundEffects.playJump()
                 } else {
                     jumpRequest = false
@@ -204,6 +236,7 @@ fun TycoonFactoryGameScreen(
                 if (hypot(pX - 3.2f, pY - 0.0f) < 1.15f && vaultStored > 0) {
                     cash += vaultStored
                     vaultStored = 0
+                    particles.spawnBurst3D(3.2f, 0.0f, 0.7f, StarYellow, 16, speed = 3.5f)
                     GameSoundEffects.playCoin()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
@@ -216,7 +249,8 @@ fun TycoonFactoryGameScreen(
                 }
 
                 // 3D Conveyor Cubes
-                spawnAccum += dt
+                val speedMult = if (overclockTimer > 0f) 1.9f else 1.0f
+                spawnAccum += dt * speedMult
                 val rate = (1.25f - owned.size * 0.14f).coerceAtLeast(0.32f)
                 if (spawnAccum >= rate) {
                     spawnAccum = 0f
@@ -226,9 +260,11 @@ fun TycoonFactoryGameScreen(
                 val iter = cubes.listIterator()
                 while (iter.hasNext()) {
                     val c = iter.next()
-                    val np = c.progress + dt * 0.35f
-                    if (np >= 1f) iter.remove()
-                    else iter.set(c.copy(progress = np, upgraded = c.upgraded || (hasLaser && np >= 0.5f)))
+                    val np = c.progress + dt * 0.35f * speedMult
+                    if (np >= 1f) {
+                        particles.spawnBurst3D(2.8f, 0.0f, 0.55f, c.color, 5, speed = 2.0f)
+                        iter.remove()
+                    } else iter.set(c.copy(progress = np, upgraded = c.upgraded || (hasLaser && np >= 0.5f)))
                 }
             }
         }
@@ -312,6 +348,7 @@ fun TycoonFactoryGameScreen(
                         drawPrism3D(cam, pad.wx - 0.5f, pad.wy - 0.5f, 0f, 1.0f, 1.0f, h, pad.color, hasStuds = true, glowAlpha = 0.18f)
                     } else {
                         val canBuy = cash >= pad.cost
+                        val pulse = 0.25f + 0.15f * sin(animTime * 6f)
                         drawPrism3D(
                             cam,
                             pad.wx - 0.55f,
@@ -321,8 +358,12 @@ fun TycoonFactoryGameScreen(
                             1.1f,
                             0.14f,
                             if (canBuy) BambooGreen else Color(0xFF94A3B8),
-                            glowAlpha = if (canBuy) 0.30f else 0f
+                            glowAlpha = if (canBuy) pulse else 0f
                         )
+                        if (canBuy) {
+                            val ringCenter = cam.project(pad.wx, pad.wy, 0.18f)
+                            drawCircle(StarYellow.copy(alpha = 0.85f), scale * (0.45f + 0.10f * sin(animTime * 6f)), ringCenter, style = Stroke(width = 3.5f))
+                        }
                     }
                 })
             }
@@ -334,52 +375,79 @@ fun TycoonFactoryGameScreen(
             })
 
             drawables.sortedBy { it.first }.forEach { (_, fn) -> fn() }
+            drawParticles3D(cam, particles)
         }
 
-        // Top HUD
-        Row(
+        // Top HUD + Raja Boba Progress
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
-                IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize().testTag("tycoon_back_button")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
-                }
-            }
-
-            Surface(shape = RoundedCornerShape(20.dp), color = BambooGreen, shadowElevation = 3.dp) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(Icons.Rounded.AttachMoney, contentDescription = null, tint = Color.White)
-                    Text("$$cash (+$incomePerSec/dtk)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
-                    IconButton(onClick = { GameSoundEffects.toggleMute() }, modifier = Modifier.minimumInteractiveComponentSize().testTag("tycoon_sound_button")) {
-                        Icon(
-                            if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                            contentDescription = "Suara"
-                        )
+                    IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize().testTag("tycoon_back_button")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                     }
                 }
-                Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 3.dp) {
+
+                Surface(shape = RoundedCornerShape(20.dp), color = if (overclockTimer > 0f) Color(0xFFEA580C) else BambooGreen, shadowElevation = 3.dp) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Icon(Icons.Rounded.Factory, contentDescription = null, tint = HoneyGold, modifier = Modifier.size(18.dp))
-                        Text("${owned.size}/${pads.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.AttachMoney, contentDescription = null, tint = Color.White)
+                        Text("$$cash (+$incomePerSec/dtk)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
                     }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
+                        IconButton(onClick = { GameSoundEffects.toggleMute() }, modifier = Modifier.minimumInteractiveComponentSize().testTag("tycoon_sound_button")) {
+                            Icon(
+                                if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "Suara"
+                            )
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 3.dp) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Factory, contentDescription = null, tint = HoneyGold, modifier = Modifier.size(18.dp))
+                            Text("${owned.size}/${pads.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Surface(shape = RoundedCornerShape(14.dp), color = Color(0xD90F172A), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (overclockTimer > 0f) "⚡ OVERCLOCK 2X (${overclockTimer.toInt() + 1}s)" else "Target: Raja Boba",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (overclockTimer > 0f) StarYellow else Color.White
+                    )
+                    LinearProgressIndicator(
+                        progress = { (owned.size.toFloat() / pads.size.toFloat()).coerceIn(0f, 1f) },
+                        color = StarYellow,
+                        trackColor = Color(0xFF334155),
+                        modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp))
+                    )
                 }
             }
         }
@@ -393,7 +461,6 @@ fun TycoonFactoryGameScreen(
                 .padding(bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Walkable tip or quick buy bar
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -425,20 +492,39 @@ fun TycoonFactoryGameScreen(
             ) {
                 VirtualAnalogJoystick(onMove = { x, y -> joyX = x; joyY = y })
 
-                Surface(
-                    shape = CircleShape,
-                    color = HoneyGold,
-                    shadowElevation = 8.dp,
-                    onClick = { jumpRequest = true },
-                    modifier = Modifier.size(72.dp).clip(CircleShape)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (overclockCooldown <= 0f) ElectricCyan else if (overclockTimer > 0f) Color(0xFFEA580C) else Color(0xFF64748B),
+                        shadowElevation = 6.dp,
+                        onClick = { triggerOverclock() },
+                        modifier = Modifier.size(60.dp).clip(CircleShape).testTag("tycoon_overclock_btn")
                     ) {
-                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(28.dp))
-                        Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Bolt, contentDescription = "Overclock 2x", tint = Color.White, modifier = Modifier.size(22.dp))
+                            Text(if (overclockCooldown > 0f) "${overclockCooldown.toInt()}s" else "2X!", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = HoneyGold,
+                        shadowElevation = 8.dp,
+                        onClick = { jumpRequest = true },
+                        modifier = Modifier.size(72.dp).clip(CircleShape)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(28.dp))
+                            Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
                     }
                 }
             }

@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Healing
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -70,6 +72,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
@@ -145,6 +148,17 @@ fun ClinicGameScreen(
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                     }
                 },
+                actions = {
+                    IconButton(
+                        onClick = { GameSoundEffects.toggleMute() },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "Suara"
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent)
             )
         },
@@ -188,6 +202,7 @@ fun ClinicGameScreen(
                                 .clip(RoundedCornerShape(18.dp))
                                 .testTag("patient_tab_${p.name.lowercase()}")
                                 .clickable {
+                                    GameSoundEffects.playTap()
                                     patientIndex = idx
                                     completedTools.clear()
                                     statusBanner = p.complaint
@@ -374,6 +389,11 @@ fun ClinicGameScreen(
                                 .clickable(enabled = !done) {
                                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     completedTools.add(tool.id)
+                                    if (completedTools.size == tools.size) {
+                                        GameSoundEffects.playUpgrade()
+                                    } else {
+                                        GameSoundEffects.playCoin()
+                                    }
                                     statusBanner = tool.feedback
                                 }
                         ) {
@@ -412,6 +432,7 @@ fun ClinicGameScreen(
                     Button(
                         onClick = {
                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            GameSoundEffects.playVictory()
                             onGameCompleted(
                                 GameZone.CLINIC,
                                 "Merawat ${patient.patientName}",

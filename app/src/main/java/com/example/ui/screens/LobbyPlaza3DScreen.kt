@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -55,14 +56,19 @@ import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PlayerProgress
 import com.example.ui.components.Camera3D
+import com.example.ui.components.Particle3D
 import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawBoostPad3D
 import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
 import com.example.ui.components.drawFlowerPatch3D
+import com.example.ui.components.drawParticles3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
+import com.example.ui.components.spawnBurst3D
+import com.example.ui.components.step3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.ElectricCyan
@@ -72,6 +78,7 @@ import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.random.Random
 
 private data class Portal3D(
     val zone: GameZone,
@@ -149,6 +156,8 @@ fun LobbyPlaza3DBody(
         )
     }
     val collectedCoins = remember { mutableStateListOf<Int>() }
+    val particles = remember { mutableStateListOf<Particle3D>() }
+    val boostPads = remember { listOf(Offset(-3.2f, 2.2f), Offset(3.2f, 2.2f)) }
 
     var playerX by remember { mutableFloatStateOf(0f) }
     var playerY by remember { mutableFloatStateOf(1.2f) }
@@ -159,9 +168,20 @@ fun LobbyPlaza3DBody(
     var walkPhase by remember { mutableFloatStateOf(0f) }
     var animTime by remember { mutableFloatStateOf(0f) }
     var jumpRequest by remember { mutableStateOf(false) }
+    var speedBoostTimer by remember { mutableFloatStateOf(0f) }
+    var dashCooldown by remember { mutableFloatStateOf(0f) }
 
     var nearbyPortal by remember { mutableStateOf<Portal3D?>(null) }
     var nearbyNpc by remember { mutableStateOf<Npc3D?>(null) }
+
+    fun triggerLobbyDash() {
+        if (dashCooldown > 0f) return
+        speedBoostTimer = 1.6f
+        dashCooldown = 2.2f
+        particles.spawnBurst3D(playerX, playerY, playerZ + 0.5f, ElectricCyan, 14, speed = 3.5f)
+        GameSoundEffects.playBounce()
+        if (progress.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
 
     LaunchedEffect(Unit) {
         var lastNanos = 0L
@@ -174,15 +194,22 @@ fun LobbyPlaza3DBody(
                 val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
                 lastNanos = nanos
                 animTime += dt
+                if (speedBoostTimer > 0f) speedBoostTimer = (speedBoostTimer - dt).coerceAtLeast(0f)
+                if (dashCooldown > 0f) dashCooldown = (dashCooldown - dt).coerceAtLeast(0f)
+                particles.step3D(dt)
 
                 // Isometric camera-aligned 360 movement
-                val vx = (joyX + joyY) * 3.1f
-                val vy = (-joyX + joyY) * 3.1f
+                val moveSpeed = if (speedBoostTimer > 0f) 5.1f else 3.2f
+                val vx = (joyX + joyY) * moveSpeed
+                val vy = (-joyX + joyY) * moveSpeed
                 val moving = hypot(vx, vy) > 0.15f
                 if (moving) {
-                    walkPhase += dt * 11f
+                    walkPhase += dt * (if (speedBoostTimer > 0f) 17f else 11f)
                     playerX = (playerX + vx * dt).coerceIn(-6.8f, 6.8f)
                     playerY = (playerY + vy * dt).coerceIn(-6.8f, 6.8f)
+                    if (speedBoostTimer > 0f && Random.nextFloat() < 0.45f) {
+                        particles.spawnBurst3D(playerX, playerY, playerZ + 0.25f, ElectricCyan, 2, speed = 1.1f)
+                    }
                 }
 
                 // Fountain center collision gentle push
@@ -196,6 +223,7 @@ fun LobbyPlaza3DBody(
                 if (jumpRequest && playerZ <= 0.01f) {
                     velZ = 6.4f
                     jumpRequest = false
+                    particles.spawnBurst3D(playerX, playerY, 0.1f, Color.White, 8, speed = 2.0f)
                     GameSoundEffects.playJump()
                     if (progress.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
@@ -209,10 +237,21 @@ fun LobbyPlaza3DBody(
                     velZ = 0f
                 }
 
+                // Turbo Boost Pads
+                boostPads.forEach { pad ->
+                    if (hypot(playerX - pad.x, playerY - pad.y) < 0.95f && speedBoostTimer < 1.8f) {
+                        speedBoostTimer = 2.6f
+                        particles.spawnBurst3D(pad.x, pad.y, 0.4f, ElectricCyan, 16, speed = 3.6f)
+                        GameSoundEffects.playBounce()
+                        if (progress.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+
                 // Collect coins
                 plazaCoins.forEachIndexed { idx, c ->
                     if (!collectedCoins.contains(idx) && hypot(playerX - c.x, playerY - c.y) < 0.85f) {
                         collectedCoins.add(idx)
+                        particles.spawnBurst3D(c.x, c.y, 0.5f, StarYellow, 14, speed = 3.4f)
                         GameSoundEffects.playCoin()
                         if (progress.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
@@ -340,6 +379,13 @@ fun LobbyPlaza3DBody(
                 })
             }
 
+            // Glowing Turbo Speed Boost Pads
+            boostPads.forEach { pad ->
+                drawables.add((pad.x + pad.y - 0.1f) to {
+                    drawBoostPad3D(cam, pad.x, pad.y, 0f, animTime, ElectricCyan)
+                })
+            }
+
             // Coins
             plazaCoins.forEachIndexed { idx, c ->
                 if (!collectedCoins.contains(idx)) {
@@ -387,6 +433,7 @@ fun LobbyPlaza3DBody(
             })
 
             drawables.sortedBy { it.first }.forEach { (_, drawFn) -> drawFn() }
+            drawParticles3D(cam, particles)
         }
 
         // Top Floating Plaza Bar
@@ -398,9 +445,14 @@ fun LobbyPlaza3DBody(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xCC0F172A)) {
+            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xD90F172A)) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
-                    Text("Kota Lobi 3D", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(
+                        text = if (speedBoostTimer > 0f) "⚡ TURBO AKTIF!" else "Kota Lobi 3D",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (speedBoostTimer > 0f) ElectricCyan else Color.White
+                    )
                     Text("Koin Taman: ${collectedCoins.size}/${plazaCoins.size}", style = MaterialTheme.typography.labelSmall, color = StarYellow)
                 }
             }
@@ -516,23 +568,45 @@ fun LobbyPlaza3DBody(
                 modifier = Modifier.testTag("lobby_joystick")
             )
 
-            Surface(
-                shape = CircleShape,
-                color = BambooGreen,
-                shadowElevation = 8.dp,
-                onClick = { jumpRequest = true },
-                modifier = Modifier
-                    .size(74.dp)
-                    .clip(CircleShape)
-                    .testTag("lobby_jump_btn")
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (dashCooldown <= 0f) ElectricCyan else Color(0xFF64748B),
+                    shadowElevation = 6.dp,
+                    onClick = { triggerLobbyDash() },
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .testTag("lobby_dash_btn")
                 ) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
-                    Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = "Turbo Dash", tint = Color.White, modifier = Modifier.size(22.dp))
+                        Text("DASH", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = BambooGreen,
+                    shadowElevation = 8.dp,
+                    onClick = { jumpRequest = true },
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(CircleShape)
+                        .testTag("lobby_jump_btn")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Lompat", tint = Color.White, modifier = Modifier.size(30.dp))
+                        Text("LOMPAT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                 }
             }
         }

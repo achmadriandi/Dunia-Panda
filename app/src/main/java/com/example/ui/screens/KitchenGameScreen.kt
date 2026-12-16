@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.Icecream
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SoupKitchen
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -72,6 +74,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
@@ -166,6 +169,17 @@ fun KitchenGameScreen(
                             .testTag("kitchen_back_button")
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { GameSoundEffects.toggleMute() },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "Suara"
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent)
@@ -381,6 +395,7 @@ fun KitchenGameScreen(
                                         .testTag("recipe_${recipe.name.lowercase()}")
                                         .clickable {
                                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            GameSoundEffects.playTap()
                                             selectedRecipe = recipe
                                         }
                                 ) {
@@ -415,7 +430,10 @@ fun KitchenGameScreen(
                             }
 
                             Button(
-                                onClick = { step = KitchenStep.ADD_INGREDIENTS },
+                                onClick = {
+                                    GameSoundEffects.playCheckpoint()
+                                    step = KitchenStep.ADD_INGREDIENTS
+                                },
                                 shape = RoundedCornerShape(22.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -446,7 +464,9 @@ fun KitchenGameScreen(
                                         .clickable(enabled = !isAdded) {
                                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             addedIngredients.add(ing.id)
+                                            GameSoundEffects.playCoin()
                                             if (addedIngredients.size == ingredients.size) {
+                                                GameSoundEffects.playUpgrade()
                                                 step = KitchenStep.MIX_BATTER
                                             }
                                         }
@@ -500,8 +520,10 @@ fun KitchenGameScreen(
                                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (mixCount < 5) {
                                         mixCount += 1
+                                        GameSoundEffects.playBounce()
                                     }
                                     if (mixCount >= 5) {
+                                        GameSoundEffects.playUpgrade()
                                         step = KitchenStep.DECORATE
                                     }
                                 },
@@ -538,6 +560,7 @@ fun KitchenGameScreen(
                                             .testTag("topping_${top.id}")
                                             .clickable {
                                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                GameSoundEffects.playTap()
                                                 if (selected) selectedToppings.remove(top.id) else selectedToppings.add(top.id)
                                             }
                                     ) {
@@ -561,6 +584,7 @@ fun KitchenGameScreen(
                             Button(
                                 onClick = {
                                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    GameSoundEffects.playVictory()
                                     onGameCompleted(
                                         GameZone.KITCHEN,
                                         selectedRecipe.title,

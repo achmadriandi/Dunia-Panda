@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,15 +77,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.AppUpdateChecker
 import com.example.data.AvatarStyle
 import com.example.data.GameRecord
@@ -99,6 +104,7 @@ import com.example.ui.components.PandaAvatarCanvas
 import com.example.ui.components.WorldCoverArtwork
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GrapePurple
 import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.StarYellow
@@ -605,6 +611,12 @@ private fun DiscoverWorldsTab(
 
         if (searchQuery.isBlank() && selectedCategory == WorldCategory.ALL) {
             item {
+                HeroArenaBannerCard(
+                    onLaunchHero = { onPlayZoneNow(GameZone.BLOX_THREE) },
+                    onPreviewHero = { onPreviewZone(GameZone.BLOX_THREE) }
+                )
+            }
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Dunia 3D Populer", style = MaterialTheme.typography.titleLarge)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -663,6 +675,92 @@ private fun DiscoverWorldsTab(
             }
         }
         item { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun HeroArenaBannerCard(
+    onLaunchHero: () -> Unit,
+    onPreviewHero: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(26.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(198.dp)
+            .clickable(onClick = onPreviewHero)
+            .testTag("hero_arena_banner")
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Image(
+                painter = painterResource(id = R.drawable.img_hero_arena),
+                contentDescription = "Arena Blox Three.js 3D",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0x220F172A), Color(0x880F172A), Color(0xEC0F172A))
+                        )
+                    )
+            )
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ElectricCyan,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "REAL-TIME 3D • OBBY + TYCOON",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF062C38),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Arena Blox 3D",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Double Jump, Jet Dash, 7 Tahap Obby & Pabrik Tycoon!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFE2E8F0),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Button(
+                    onClick = onLaunchHero,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("hero_launch_btn")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("MAIN 3D", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                }
+            }
+        }
     }
 }
 
