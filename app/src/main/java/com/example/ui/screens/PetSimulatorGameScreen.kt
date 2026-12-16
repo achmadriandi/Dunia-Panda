@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,13 +62,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawButterfly3D
+import com.example.ui.components.drawFlowerPatch3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
@@ -198,6 +204,7 @@ fun PetSimulatorGameScreen(
             gems += node.rewardGems
             statusText = "+${node.rewardGems} 💎 dari ${node.title}!"
             if (node.isBoss && !rewardSent) {
+                GameSoundEffects.playVictory()
                 rewardSent = true
                 isCompleted = true
                 onGameCompleted(
@@ -207,6 +214,7 @@ fun PetSimulatorGameScreen(
                     PandaSticker.PET_MASTER
                 )
             } else {
+                GameSoundEffects.playCoin()
                 nodes[index] = node.copy(
                     maxHp = (node.maxHp * 1.25f).toInt(),
                     hp = (node.maxHp * 1.25f).toInt(),
@@ -214,6 +222,7 @@ fun PetSimulatorGameScreen(
                 )
             }
         } else {
+            GameSoundEffects.playTap()
             nodes[index] = node.copy(hp = nextHp)
         }
     }
@@ -224,6 +233,7 @@ fun PetSimulatorGameScreen(
         val pet = pool[Random.nextInt(pool.size)]
         ownedPets.add(pet)
         statusText = "Menetas: ${pet.name} (${pet.rarity}, ATK +${pet.power})!"
+        GameSoundEffects.playUpgrade()
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
@@ -242,14 +252,15 @@ fun PetSimulatorGameScreen(
 
                 val vx = (joyX + joyY) * 3.8f
                 val vy = (-joyX + joyY) * 3.8f
-                px = (px + vx * dt).coerceIn(-4.2f, 4.2f)
-                py = (py + vy * dt).coerceIn(-4.2f, 4.2f)
+                px = (px + vx * dt).coerceIn(-5.2f, 4.8f)
+                py = (py + vy * dt).coerceIn(-5.2f, 4.8f)
                 if (hypot(joyX, joyY) > 0.1f) walkPhase += dt * 11f
 
                 if (jumpQueued && grounded) {
                     vz = 8.0f
                     grounded = false
                     jumpQueued = false
+                    GameSoundEffects.playJump()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
                     jumpQueued = false
@@ -285,9 +296,9 @@ fun PetSimulatorGameScreen(
                 scale = scale
             )
 
-            // 1. 10x10 3D Meadow Floor Tiles
-            for (gx in -5..4) {
-                for (gy in -5..4) {
+            // 1. 12x12 3D Meadow Floor Tiles
+            for (gx in -6..5) {
+                for (gy in -6..5) {
                     val isBossZone = gx in -1..0 && gy in -4..-2
                     val isPath = abs(gx) <= 0 || abs(gy) <= 0
                     val topCol = when {
@@ -303,10 +314,34 @@ fun PetSimulatorGameScreen(
             // 2. Depth-sorted 3D Props, Chests, Crystals, Pets & Poko Avatar
             val renderItems = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
 
-            // Corner 3D Trees
-            listOf(-4.2f to -4.2f, 4.0f to -4.2f, -4.2f to 4.0f, 4.0f to 4.0f).forEach { (tx, ty) ->
-                renderItems.add((tx + ty) to { drawTree3D(cam, tx, ty, 0f) })
+            // Lush varied 3D Trees with wind sway + blooming flower patches + butterflies
+            listOf(
+                Triple(-5.2f, -5.2f, TreeKind3D.SAKURA),
+                Triple(4.8f, -5.2f, TreeKind3D.PINE),
+                Triple(-5.2f, 4.8f, TreeKind3D.OAK),
+                Triple(4.8f, 4.8f, TreeKind3D.BAMBOO),
+                Triple(-5.2f, -0.4f, TreeKind3D.PINE),
+                Triple(4.8f, -0.4f, TreeKind3D.SAKURA),
+                Triple(-0.4f, 4.8f, TreeKind3D.BAMBOO),
+                Triple(-3.4f, -4.8f, TreeKind3D.OAK)
+            ).forEach { (tx, ty, kind) ->
+                renderItems.add((tx + ty) to { drawTree3D(cam, tx, ty, 0f, animTime, kind, 1.0f) })
             }
+            listOf(
+                Triple(-1.8f, 3.6f, Color(0xFFF43F5E)),
+                Triple(1.8f, 3.6f, Color(0xFFFACC15)),
+                Triple(-3.8f, -0.8f, Color(0xFFA855F7)),
+                Triple(3.8f, -0.8f, Color(0xFF38BDF8)),
+                Triple(-2.0f, -3.6f, Color(0xFFF472B6)),
+                Triple(2.0f, -3.6f, Color(0xFFFACC15))
+            ).forEach { (fx, fy, fcol) ->
+                renderItems.add((fx + fy) to { drawFlowerPatch3D(cam, fx, fy, 0f, animTime, fcol) })
+            }
+            renderItems.add(12f to {
+                drawButterfly3D(cam, -2.5f, 1.5f, 1.6f, 1.6f, 1.4f, animTime, Color(0xFFF472B6))
+                drawButterfly3D(cam, 2.5f, -1.5f, 1.8f, 1.8f, -1.2f, animTime, Color(0xFF38BDF8))
+                drawButterfly3D(cam, 0f, 0f, 2.1f, 2.4f, 1.0f, animTime, Color(0xFFFACC15))
+            })
 
             // Breakable 3D Chests / Crystals
             nodes.forEachIndexed { idx, node ->
@@ -431,14 +466,29 @@ fun PetSimulatorGameScreen(
                     }
                 }
 
-                Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 4.dp) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Rounded.Pets, contentDescription = null, tint = GrapePurple, modifier = Modifier.size(18.dp))
-                        Text("ATK $teamPower", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color.White, shadowElevation = 4.dp) {
+                        IconButton(
+                            onClick = { GameSoundEffects.toggleMute() },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("pets_sound_button")
+                        ) {
+                            Icon(
+                                if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "Suara"
+                            )
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 4.dp) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Pets, contentDescription = null, tint = GrapePurple, modifier = Modifier.size(18.dp))
+                            Text("ATK $teamPower", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

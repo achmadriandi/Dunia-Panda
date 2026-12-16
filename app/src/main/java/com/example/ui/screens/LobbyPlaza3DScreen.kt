@@ -18,9 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,13 +49,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PlayerProgress
 import com.example.ui.components.Camera3D
+import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawFlowerPatch3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
 import com.example.ui.components.drawTree3D
@@ -96,13 +103,13 @@ fun LobbyPlaza3DBody(
 
     val portals = remember {
         listOf(
-            Portal3D(GameZone.BLOX_THREE, -2.0f, 3.6f, Color(0xFF06B6D4), "Three.js 3D"),
-            Portal3D(GameZone.OBBY, -3.5f, -3.5f, Color(0xFFEC4899), "Obby 3D"),
-            Portal3D(GameZone.TYCOON, 0f, -4.2f, HoneyGold, "Tycoon Boba"),
-            Portal3D(GameZone.DISASTER, 3.5f, -3.5f, LavaRed, "Bencana 3D"),
-            Portal3D(GameZone.PETS, -3.8f, 2.2f, ElectricCyan, "Pet Kristal"),
-            Portal3D(GameZone.RACING, 3.8f, 2.2f, BloxBlue, "Balap Kart"),
-            Portal3D(GameZone.SANDBOX, 0f, 4.0f, GrapePurple, "Bangun 3D")
+            Portal3D(GameZone.BLOX_THREE, -3.2f, 5.4f, Color(0xFF06B6D4), "Three.js 3D"),
+            Portal3D(GameZone.OBBY, -5.0f, -5.0f, Color(0xFFEC4899), "Obby 3D"),
+            Portal3D(GameZone.TYCOON, 0f, -5.6f, HoneyGold, "Tycoon Boba"),
+            Portal3D(GameZone.DISASTER, 5.0f, -5.0f, LavaRed, "Bencana 3D"),
+            Portal3D(GameZone.PETS, -5.4f, 2.8f, ElectricCyan, "Pet Kristal"),
+            Portal3D(GameZone.RACING, 5.4f, 2.8f, BloxBlue, "Balap Kart"),
+            Portal3D(GameZone.SANDBOX, 0f, 5.6f, GrapePurple, "Bangun 3D")
         )
     }
 
@@ -110,30 +117,35 @@ fun LobbyPlaza3DBody(
         listOf(
             Npc3D(
                 "Kapten Blox",
-                -1.6f,
-                -1.5f,
+                -2.0f,
+                -2.0f,
                 OutfitColor.GOLD,
                 PandaAccessory.EXPLORER_HAT,
-                "Jalan ke portal bercahaya di sekeliling taman untuk masuk ke dunia 3D!"
+                "Jalan ke portal bercahaya di sekeliling taman luas ini untuk masuk ke dunia 3D!"
             ),
             Npc3D(
                 "Koki Poko",
-                2.0f,
-                -0.8f,
+                2.2f,
+                -1.4f,
                 OutfitColor.CORAL,
                 PandaAccessory.CHEF_HAT,
-                "Mau masak kue atau rawat hewan? Tekan 'Semua Game' di kanan atas!"
+                "Coba kunjungi Dunia Blox Three.js 3D untuk Obby 7 Tahap, Tycoon, dan Hutan Sakura!"
             )
         )
     }
 
     val plazaCoins = remember {
         listOf(
-            Offset(-2.2f, 0.5f),
-            Offset(2.4f, 0.4f),
-            Offset(0f, 2.2f),
-            Offset(-1.8f, -3.0f),
-            Offset(1.8f, -3.0f)
+            Offset(-2.6f, 0.8f),
+            Offset(2.6f, 0.8f),
+            Offset(0f, 3.0f),
+            Offset(-2.2f, -3.6f),
+            Offset(2.2f, -3.6f),
+            Offset(-5.8f, -1.2f),
+            Offset(5.8f, -1.2f),
+            Offset(-4.5f, 4.5f),
+            Offset(4.5f, 4.5f),
+            Offset(0f, -3.2f)
         )
     }
     val collectedCoins = remember { mutableStateListOf<Int>() }
@@ -169,8 +181,8 @@ fun LobbyPlaza3DBody(
                 val moving = hypot(vx, vy) > 0.15f
                 if (moving) {
                     walkPhase += dt * 11f
-                    playerX = (playerX + vx * dt).coerceIn(-5.2f, 5.2f)
-                    playerY = (playerY + vy * dt).coerceIn(-5.2f, 5.2f)
+                    playerX = (playerX + vx * dt).coerceIn(-6.8f, 6.8f)
+                    playerY = (playerY + vy * dt).coerceIn(-6.8f, 6.8f)
                 }
 
                 // Fountain center collision gentle push
@@ -182,8 +194,9 @@ fun LobbyPlaza3DBody(
 
                 // Jump physics
                 if (jumpRequest && playerZ <= 0.01f) {
-                    velZ = 6.2f
+                    velZ = 6.4f
                     jumpRequest = false
+                    GameSoundEffects.playJump()
                     if (progress.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
                     jumpRequest = false
@@ -198,8 +211,9 @@ fun LobbyPlaza3DBody(
 
                 // Collect coins
                 plazaCoins.forEachIndexed { idx, c ->
-                    if (!collectedCoins.contains(idx) && hypot(playerX - c.x, playerY - c.y) < 0.8f) {
+                    if (!collectedCoins.contains(idx) && hypot(playerX - c.x, playerY - c.y) < 0.85f) {
                         collectedCoins.add(idx)
+                        GameSoundEffects.playCoin()
                         if (progress.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }
@@ -223,7 +237,7 @@ fun LobbyPlaza3DBody(
             )
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val tileScale = minOf(size.width, size.height) * 0.095f
+            val tileScale = minOf(size.width, size.height) * 0.088f
             val cam = Camera3D(
                 camX = playerX,
                 camY = playerY,
@@ -233,13 +247,13 @@ fun LobbyPlaza3DBody(
                 scale = tileScale
             )
 
-            // Draw 11x11 3D Plaza Floor
-            for (gx in -5..5) {
-                for (gy in -5..5) {
-                    val isEdge = gx == -5 || gx == 5 || gy == -5 || gy == 5
+            // Draw spacious 15x15 3D Plaza Floor
+            for (gx in -7..7) {
+                for (gy in -7..7) {
+                    val isEdge = gx == -7 || gx == 7 || gy == -7 || gy == 7
                     val isPath = gx == 0 || gy == 0
                     val col = when {
-                        isEdge -> Color(0xFF4ADE80)
+                        isEdge -> Color(0xFF22C55E)
                         isPath -> Color(0xFFE2E8F0)
                         (gx + gy) % 2 == 0 -> Color(0xFF86EFAC)
                         else -> Color(0xFF6EE7B7)
@@ -258,14 +272,49 @@ fun LobbyPlaza3DBody(
                 }
             }
 
-            // Depth-sorted 3D Objects in Plaza (Trees, Monument, Portals, Coins, NPCs, Player!)
+            // Depth-sorted 3D Objects in Plaza (Trees, Flowers, Butterflies, Monument, Portals, Coins, NPCs, Player!)
             val drawables = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
 
-            // Trees at 4 corners
-            val treeSpots = listOf(Offset(-4.5f, -0.5f), Offset(4.5f, -0.5f), Offset(-4.5f, 4.5f), Offset(4.5f, 4.5f))
-            treeSpots.forEach { t ->
-                drawables.add((t.x + t.y) to { drawTree3D(cam, t.x, t.y, 0f) })
+            // Varied swaying trees framing the park
+            val treeSpots = listOf(
+                Triple(-6.2f, -6.2f, TreeKind3D.PINE),
+                Triple(6.2f, -6.2f, TreeKind3D.SAKURA),
+                Triple(-6.2f, 6.2f, TreeKind3D.OAK),
+                Triple(6.2f, 6.2f, TreeKind3D.PINE),
+                Triple(-6.4f, -1.8f, TreeKind3D.BAMBOO),
+                Triple(6.4f, -1.8f, TreeKind3D.SAKURA),
+                Triple(-6.4f, 1.5f, TreeKind3D.OAK),
+                Triple(6.4f, 1.5f, TreeKind3D.BAMBOO),
+                Triple(-2.6f, -6.3f, TreeKind3D.SAKURA),
+                Triple(2.6f, -6.3f, TreeKind3D.OAK),
+                Triple(-2.6f, 6.3f, TreeKind3D.PINE),
+                Triple(2.6f, 6.3f, TreeKind3D.SAKURA)
+            )
+            treeSpots.forEach { (tx, ty, kind) ->
+                drawables.add((tx + ty) to { drawTree3D(cam, tx, ty, 0f, animTime, kind, 1.05f) })
             }
+
+            // Blooming flower patches along paths
+            val flowers = listOf(
+                Triple(-1.6f, -1.6f, Color(0xFFF43F5E)),
+                Triple(1.6f, -1.6f, Color(0xFFFACC15)),
+                Triple(-1.6f, 1.6f, Color(0xFFA855F7)),
+                Triple(1.6f, 1.6f, Color(0xFF38BDF8)),
+                Triple(-3.8f, -1.5f, Color(0xFFFB7185)),
+                Triple(3.8f, 1.5f, Color(0xFFFACC15)),
+                Triple(-1.5f, 4.0f, Color(0xFFF472B6)),
+                Triple(1.5f, -4.0f, Color(0xFF38BDF8))
+            )
+            flowers.forEach { (fx, fy, fcol) ->
+                drawables.add((fx + fy) to { drawFlowerPatch3D(cam, fx, fy, 0f, animTime, fcol) })
+            }
+
+            // Fluttering butterflies circling the park
+            drawables.add(12f to {
+                drawButterfly3D(cam, -2.5f, 2.2f, 1.5f, 1.8f, 1.4f, animTime, Color(0xFFF472B6))
+                drawButterfly3D(cam, 2.8f, -2.0f, 1.8f, 2.1f, -1.2f, animTime, Color(0xFF38BDF8))
+                drawButterfly3D(cam, 0f, 0f, 2.2f, 2.6f, 0.9f, animTime, Color(0xFFFACC15))
+            })
 
             // Central Golden Monument
             drawables.add(0.1f to {
@@ -356,9 +405,23 @@ fun LobbyPlaza3DBody(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = Color(0xCC0F172A)) {
+                    IconButton(onClick = { GameSoundEffects.toggleMute() }, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "Suara",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
                 Button(
-                    onClick = { onEnterZone(GameZone.BLOX_THREE) },
+                    onClick = {
+                        GameSoundEffects.playCheckpoint()
+                        onEnterZone(GameZone.BLOX_THREE)
+                    },
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
                     modifier = Modifier.testTag("lobby_open_threejs_btn")
@@ -369,7 +432,10 @@ fun LobbyPlaza3DBody(
                 }
 
                 Button(
-                    onClick = onOpenCatalog,
+                    onClick = {
+                        GameSoundEffects.playTap()
+                        onOpenCatalog()
+                    },
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BloxBlue),
                     modifier = Modifier.testTag("lobby_open_catalog_btn")
@@ -403,7 +469,10 @@ fun LobbyPlaza3DBody(
                         Text(portal.zone.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
-                        onClick = { onEnterZone(portal.zone) },
+                        onClick = {
+                            GameSoundEffects.playCheckpoint()
+                            onEnterZone(portal.zone)
+                        },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
                         modifier = Modifier.testTag("enter_portal_${portal.zone.id}")

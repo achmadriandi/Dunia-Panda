@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
@@ -68,6 +71,7 @@ import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.random.Random
 
 private enum class TrackItemKind3D { COIN, NITRO, CONE }
@@ -91,12 +95,13 @@ fun TurboKartGameScreen(
     var sessionId by remember { mutableIntStateOf(0) }
     var currentLane by remember { mutableIntStateOf(1) }
     var smoothLaneX by remember { mutableFloatStateOf(0f) } // -1f..1f
-    var timeLeft by remember { mutableFloatStateOf(30f) }
+    var timeLeft by remember { mutableFloatStateOf(42f) }
     var score by remember { mutableIntStateOf(0) }
     var lives by remember { mutableIntStateOf(3) }
     var nitroCharge by remember { mutableFloatStateOf(0.4f) }
     var turboTimer by remember { mutableFloatStateOf(0f) }
     var roadScroll by remember { mutableFloatStateOf(0f) }
+    var animTime by remember { mutableFloatStateOf(0f) }
     var spawnTimer by remember { mutableFloatStateOf(0f) }
 
     val entities = remember { mutableStateListOf<TrackEntity3D>() }
@@ -106,7 +111,7 @@ fun TurboKartGameScreen(
     fun resetRace() {
         currentLane = 1
         smoothLaneX = 0f
-        timeLeft = 30f
+        timeLeft = 42f
         score = 0
         lives = 3
         nitroCharge = 0.4f
@@ -120,6 +125,7 @@ fun TurboKartGameScreen(
     fun finishRace(completedFull: Boolean) {
         if (isFinished) return
         isFinished = true
+        if (completedFull) GameSoundEffects.playVictory() else GameSoundEffects.playHit()
         if (!rewardSent) {
             rewardSent = true
             val starsEarned = when {
@@ -147,6 +153,7 @@ fun TurboKartGameScreen(
                 }
                 val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = nanos
+                animTime += dt
 
                 timeLeft = (timeLeft - dt).coerceAtLeast(0f)
                 if (timeLeft <= 0f) {
@@ -186,18 +193,22 @@ fun TurboKartGameScreen(
                         when (item.kind) {
                             TrackItemKind3D.COIN -> {
                                 score += if (turboTimer > 0f) 20 else 10
+                                GameSoundEffects.playCoin()
                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             TrackItemKind3D.NITRO -> {
                                 nitroCharge = (nitroCharge + 0.35f).coerceAtMost(1f)
                                 score += 15
+                                GameSoundEffects.playCheckpoint()
                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             TrackItemKind3D.CONE -> {
                                 if (turboTimer > 0f) {
                                     score += 25
+                                    GameSoundEffects.playCoin()
                                 } else {
                                     lives -= 1
+                                    GameSoundEffects.playHit()
                                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (lives <= 0) {
                                         finishRace(false)
@@ -249,6 +260,13 @@ fun TurboKartGameScreen(
                 size = Size(w, horizonY + 8f)
             )
             drawCircle(StarYellow.copy(alpha = 0.85f), radius = w * 0.09f, center = Offset(w * 0.80f, h * 0.14f))
+            // Drifting blocky clouds
+            for (c in 0..3) {
+                val cx = ((w * (0.15f + c * 0.25f) + animTime * 18f) % (w + 120f)) - 60f
+                val cy = h * (0.09f + (c % 2) * 0.06f)
+                drawRect(Color.White.copy(alpha = 0.78f), Offset(cx, cy), Size(w * 0.16f, h * 0.032f))
+                drawRect(Color.White.copy(alpha = 0.85f), Offset(cx + w * 0.03f, cy - h * 0.018f), Size(w * 0.10f, h * 0.022f))
+            }
 
             // Blocky Roblox hills at horizon
             val hills = Path().apply {
@@ -322,15 +340,21 @@ fun TurboKartGameScreen(
                 }
             }
 
-            // 4. Roadside 3D Blocky Trees & Spectators rushing past
-            val treeStep = 3.5f
-            for (k in 0..7) {
+            // 4. Roadside 3D Blocky Trees (Oak, Pine, Sakura, Bamboo) rushing past with wind sway
+            val treeStep = 2.6f
+            for (k in 0..9) {
                 val z = ((26f - k * treeStep - roadScroll * 1.75f) % 26f).let { if (it < 1.3f) it + 25f else it }
                 val scale = (1.65f / z).coerceIn(0.05f, 1.4f)
-                val leftPos = proj(-2.25f, 0f, z)
-                val rightPos = proj(2.25f, 0f, z)
-                drawPerspTree(leftPos, w * 0.16f * scale)
-                drawPerspTree(rightPos, w * 0.16f * scale)
+                val leftPos = proj(-2.22f, 0f, z)
+                val rightPos = proj(2.22f, 0f, z)
+                drawPerspTree(leftPos, w * 0.17f * scale, animTime, k)
+                drawPerspTree(rightPos, w * 0.17f * scale, animTime, k + 2)
+                if (k % 2 == 0) {
+                    val outerLeft = proj(-3.45f, 0f, z)
+                    val outerRight = proj(3.45f, 0f, z)
+                    drawPerspTree(outerLeft, w * 0.20f * scale, animTime, k + 1)
+                    drawPerspTree(outerRight, w * 0.20f * scale, animTime, k + 3)
+                }
             }
 
             // 5. 3D Track Entities sorted far-to-near
@@ -424,13 +448,28 @@ fun TurboKartGameScreen(
                     )
                 }
 
-                Surface(shape = RoundedCornerShape(18.dp), color = Color.White, shadowElevation = 3.dp) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        repeat(3) { idx ->
-                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = if (idx < lives) LavaRed else Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
+                        IconButton(
+                            onClick = { GameSoundEffects.toggleMute() },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("racing_sound_button")
+                        ) {
+                            Icon(
+                                if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "Suara"
+                            )
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = Color.White, shadowElevation = 3.dp) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            repeat(3) { idx ->
+                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = if (idx < lives) LavaRed else Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -461,6 +500,7 @@ fun TurboKartGameScreen(
                 onClick = {
                     if (currentLane > 0) {
                         currentLane--
+                        GameSoundEffects.playTap()
                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 },
@@ -478,6 +518,7 @@ fun TurboKartGameScreen(
                     if (nitroCharge >= 0.99f) {
                         nitroCharge = 0f
                         turboTimer = 4.0f
+                        GameSoundEffects.playBounce()
                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                 },
@@ -501,6 +542,7 @@ fun TurboKartGameScreen(
                 onClick = {
                     if (currentLane < 2) {
                         currentLane++
+                        GameSoundEffects.playTap()
                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 },
@@ -543,8 +585,20 @@ private fun DrawScope.drawPerspBlock(center: Offset, w: Float, h: Float, color: 
     drawPath(cap, color)
 }
 
-private fun DrawScope.drawPerspTree(base: Offset, size: Float) {
+private fun DrawScope.drawPerspTree(base: Offset, size: Float, animTime: Float, kindIndex: Int) {
+    val sway = sin(animTime * 2.8f + kindIndex * 1.1f) * size * 0.07f
+    val kind = kindIndex % 3
     drawRect(Color(0xFF92400E), Offset(base.x - size * 0.14f, base.y - size * 0.65f), Size(size * 0.28f, size * 0.65f))
-    drawPerspBlock(Offset(base.x, base.y - size * 0.95f), size * 0.95f, size * 0.65f, Color(0xFF22C55E))
-    drawPerspBlock(Offset(base.x, base.y - size * 1.48f), size * 0.65f, size * 0.45f, Color(0xFF4ADE80))
+    val c1 = when (kind) {
+        0 -> Color(0xFF22C55E)
+        1 -> Color(0xFF15803D)
+        else -> Color(0xFFF472B6) // Sakura
+    }
+    val c2 = when (kind) {
+        0 -> Color(0xFF4ADE80)
+        1 -> Color(0xFF22C55E)
+        else -> Color(0xFFFBCFE8)
+    }
+    drawPerspBlock(Offset(base.x + sway * 0.6f, base.y - size * 0.95f), size * 0.95f, size * 0.65f, c1)
+    drawPerspBlock(Offset(base.x + sway, base.y - size * 1.48f), size * 0.65f, size * 0.45f, c2)
 }

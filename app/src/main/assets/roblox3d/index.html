@@ -294,18 +294,20 @@
 <body>
   <canvas id="game-canvas" tabindex="0"></canvas>
 
-  <!-- Top-Left: Reset Character + Cartoon Coins/Cash + Zone Teleport -->
+  <!-- Top-Left: Reset Character + Sound Toggle + Cartoon Coins/Cash + Zone Teleport -->
   <div class="top-left-hud">
     <div class="top-left-row">
-      <button class="btn-reset-char" id="respawn-btn" type="button">↺ Reset Character</button>
+      <button class="btn-reset-char" id="respawn-btn" type="button">↺ Reset</button>
+      <button class="btn-sound" id="sound-btn" type="button">🔊 Suara</button>
       <div class="coin-pill">
-        <span class="cartoon-text coin-count" id="stars-text">🪙 0/8</span>
+        <span class="cartoon-text coin-count" id="stars-text">🪙 0/18</span>
         <span class="cartoon-text cash-count" id="cash-text">$25</span>
       </div>
     </div>
     <div class="zone-pills">
-      <button class="btn-zone btn-obby" id="tp-obby-btn" type="button">🌈 Obby</button>
+      <button class="btn-zone btn-obby" id="tp-obby-btn" type="button">🌈 Obby 7 Tahap</button>
       <button class="btn-zone btn-tycoon" id="tp-tycoon-btn" type="button">🏭 Tycoon</button>
+      <button class="btn-zone btn-forest" id="tp-forest-btn" type="button">🌲 Hutan</button>
     </div>
   </div>
 

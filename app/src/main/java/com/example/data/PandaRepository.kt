@@ -104,8 +104,10 @@ class PandaRepository(
                     "userId" to uid,
                     "pandaName" to "Poko",
                     "stars" to 3L,
+                    "coins" to 150L,
                     "equippedAccessory" to PandaAccessory.NONE.id,
                     "unlockedAccessories" to listOf(PandaAccessory.NONE.id),
+                    "unlockedOutfitColors" to listOf(OutfitColor.OCEAN.id),
                     "unlockedStickers" to emptyList<String>(),
                     "completedGamesCount" to 0L,
                     "hapticsEnabled" to true,
@@ -115,6 +117,28 @@ class PandaRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.set(payload).await()
+            } else if (!snap.contains("coins") || !snap.contains("unlockedOutfitColors")) {
+                val current = snap.toObject(
+                    PlayerProgress::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: PlayerProgress(userId = uid)
+                val starterCoins = if (snap.contains("coins")) {
+                    current.coins
+                } else {
+                    (150L + current.stars * 25L).coerceAtMost(999999L)
+                }
+                val initialColors = if (snap.contains("unlockedOutfitColors")) {
+                    current.unlockedOutfitColors
+                } else {
+                    listOf(OutfitColor.OCEAN.id, current.outfitColor).distinct()
+                }
+                docRef.update(
+                    mapOf(
+                        "coins" to starterCoins,
+                        "unlockedOutfitColors" to initialColors,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -146,7 +170,11 @@ class PandaRepository(
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             ) ?: PlayerProgress(userId = uid)
 
-            val newStars = (current.stars + boundedStars).coerceAtMost(999999L)
+            val currentStars = current.stars
+            val currentCoins = if (snap.contains("coins")) current.coins else (150L + currentStars * 25L)
+            val newStars = (currentStars + boundedStars).coerceAtMost(999999L)
+            val coinsEarned = boundedStars * 30L
+            val newCoins = (currentCoins + coinsEarned).coerceAtMost(999999L)
             val newGamesCount = (current.completedGamesCount + 1L).coerceAtMost(999999L)
             val updatedStickers = current.unlockedStickers.toMutableList()
             if (stickerToUnlock != null && !updatedStickers.contains(stickerToUnlock.id) && updatedStickers.size < 40) {
@@ -159,6 +187,7 @@ class PandaRepository(
             userRef.update(
                 mapOf(
                     "stars" to newStars,
+                    "coins" to newCoins,
                     "unlockedStickers" to updatedStickers,
                     "completedGamesCount" to newGamesCount,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -198,25 +227,27 @@ class PandaRepository(
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             ) ?: return Result.failure(IllegalStateException("Profil tidak ditemukan"))
 
-            val alreadyUnlocked = current.unlockedAccessories.contains(accessory.id)
+            val currentCoins = if (snap.contains("coins")) current.coins else (150L + current.stars * 25L)
+            val alreadyUnlocked = current.unlockedAccessories.contains(accessory.id) || accessory.costCoins == 0L
             if (alreadyUnlocked) {
+                val updatedUnlocked = (current.unlockedAccessories + accessory.id).distinct().take(40)
                 userRef.update(
                     mapOf(
-                        "stars" to current.stars,
+                        "coins" to currentCoins,
                         "equippedAccessory" to accessory.id,
-                        "unlockedAccessories" to current.unlockedAccessories,
+                        "unlockedAccessories" to updatedUnlocked,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
             } else {
-                if (current.stars < accessory.costStars) {
-                    return Result.failure(IllegalStateException("Bintang belum cukup!"))
+                if (currentCoins < accessory.costCoins) {
+                    return Result.failure(IllegalStateException("Koin game belum cukup! Butuh ${accessory.costCoins} Koin."))
                 }
                 val newUnlocked = (current.unlockedAccessories + accessory.id).distinct().take(40)
-                val remainingStars = (current.stars - accessory.costStars).coerceAtLeast(0L)
+                val remainingCoins = (currentCoins - accessory.costCoins).coerceAtLeast(0L)
                 userRef.update(
                     mapOf(
-                        "stars" to remainingStars,
+                        "coins" to remainingCoins,
                         "equippedAccessory" to accessory.id,
                         "unlockedAccessories" to newUnlocked,
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -232,10 +263,66 @@ class PandaRepository(
         }
     }
 
-    suspend fun updateAvatarAppearance(
+    suspend fun buyOrEquipOutfitColor(
         userId: String,
-        avatarStyle: AvatarStyle,
         outfitColor: OutfitColor
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "UID tidak cocok." }
+            val userRef = db.collection("users").document(uid)
+            val snap = userRef.get().await()
+            val current = snap.toObject(
+                PlayerProgress::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return Result.failure(IllegalStateException("Profil tidak ditemukan"))
+
+            val currentCoins = if (snap.contains("coins")) current.coins else (150L + current.stars * 25L)
+            val existingUnlocked = if (snap.contains("unlockedOutfitColors")) {
+                current.unlockedOutfitColors
+            } else {
+                listOf(OutfitColor.OCEAN.id, current.outfitColor).distinct()
+            }
+            val alreadyUnlocked = existingUnlocked.contains(outfitColor.id) || outfitColor.costCoins == 0L
+
+            if (alreadyUnlocked) {
+                val updatedUnlocked = (existingUnlocked + outfitColor.id).distinct().take(20)
+                userRef.update(
+                    mapOf(
+                        "coins" to currentCoins,
+                        "outfitColor" to outfitColor.id,
+                        "unlockedOutfitColors" to updatedUnlocked,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                if (currentCoins < outfitColor.costCoins) {
+                    return Result.failure(IllegalStateException("Koin game belum cukup! Butuh ${outfitColor.costCoins} Koin."))
+                }
+                val updatedUnlocked = (existingUnlocked + outfitColor.id).distinct().take(20)
+                val remainingCoins = (currentCoins - outfitColor.costCoins).coerceAtLeast(0L)
+                userRef.update(
+                    mapOf(
+                        "coins" to remainingCoins,
+                        "outfitColor" to outfitColor.id,
+                        "unlockedOutfitColors" to updatedUnlocked,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAvatarStyle(
+        userId: String,
+        avatarStyle: AvatarStyle
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -244,7 +331,6 @@ class PandaRepository(
             db.collection("users").document(uid).update(
                 mapOf(
                     "avatarStyle" to avatarStyle.id,
-                    "outfitColor" to outfitColor.id,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -292,8 +378,10 @@ class PandaRepository(
             db.collection("users").document(uid).update(
                 mapOf(
                     "stars" to 3L,
+                    "coins" to 150L,
                     "equippedAccessory" to PandaAccessory.NONE.id,
                     "unlockedAccessories" to listOf(PandaAccessory.NONE.id),
+                    "unlockedOutfitColors" to listOf(OutfitColor.OCEAN.id),
                     "unlockedStickers" to emptyList<String>(),
                     "completedGamesCount" to 0L,
                     "avatarStyle" to AvatarStyle.BLOCKY.id,

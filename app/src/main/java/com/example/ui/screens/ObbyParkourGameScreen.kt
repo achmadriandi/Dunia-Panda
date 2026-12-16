@@ -20,6 +20,8 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,16 +49,20 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
+import com.example.ui.components.drawTree3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
@@ -92,38 +98,52 @@ fun ObbyParkourGameScreen(
 
     val course = remember {
         listOf(
-            // Stage 1: Tangga Pelangi 3D
-            ObbyBlock3D(-1.2f, -1.2f, -0.5f, 2.4f, 2.4f, 0.5f, Color(0xFF22C55E), Obby3DKind.SOLID),
-            ObbyBlock3D(1.8f, -0.8f, 0.0f, 1.8f, 1.8f, 0.5f, Color(0xFF3B82F6), Obby3DKind.SOLID),
-            ObbyBlock3D(4.2f, -0.8f, 0.5f, 1.8f, 1.8f, 0.5f, Color(0xFFA855F7), Obby3DKind.SOLID),
-            ObbyBlock3D(6.6f, -1.2f, 0.9f, 2.4f, 2.4f, 0.5f, Color(0xFF10B981), Obby3DKind.CHECKPOINT),
+            // Stage 1: Pulau Taman & Tangga Pelangi 3D
+            ObbyBlock3D(-1.4f, -1.4f, -0.5f, 3.0f, 3.0f, 0.5f, Color(0xFF22C55E), Obby3DKind.SOLID),
+            ObbyBlock3D(2.0f, -0.8f, 0.0f, 1.9f, 1.9f, 0.5f, Color(0xFF3B82F6), Obby3DKind.SOLID),
+            ObbyBlock3D(4.4f, -0.8f, 0.5f, 1.9f, 1.9f, 0.5f, Color(0xFFA855F7), Obby3DKind.SOLID),
+            ObbyBlock3D(6.8f, -1.4f, 0.9f, 2.8f, 2.8f, 0.5f, Color(0xFF10B981), Obby3DKind.CHECKPOINT),
 
             // Stage 2: Jembatan Lava & Trampolin 3D
-            ObbyBlock3D(9.6f, -0.9f, 0.9f, 1.8f, 1.8f, 0.5f, Color(0xFFF59E0B), Obby3DKind.SOLID),
-            ObbyBlock3D(11.6f, -0.9f, 0.85f, 1.4f, 1.8f, 0.45f, LavaRed, Obby3DKind.LAVA),
-            ObbyBlock3D(13.2f, -0.9f, 0.9f, 1.9f, 1.9f, 0.5f, Color(0xFF06B6D4), Obby3DKind.BOUNCE),
-            ObbyBlock3D(13.2f, -4.0f, 2.4f, 2.4f, 2.4f, 0.5f, Color(0xFFEC4899), Obby3DKind.CHECKPOINT),
+            ObbyBlock3D(10.0f, -0.9f, 0.9f, 1.9f, 1.9f, 0.5f, Color(0xFFF59E0B), Obby3DKind.SOLID),
+            ObbyBlock3D(12.1f, -0.9f, 0.85f, 1.4f, 1.9f, 0.45f, LavaRed, Obby3DKind.LAVA),
+            ObbyBlock3D(13.7f, -0.9f, 0.9f, 2.0f, 2.0f, 0.5f, Color(0xFF06B6D4), Obby3DKind.BOUNCE),
+            ObbyBlock3D(13.6f, -4.4f, 2.4f, 2.8f, 2.8f, 0.5f, Color(0xFFEC4899), Obby3DKind.CHECKPOINT),
 
             // Stage 3: Platform Melayang Bergerak
-            ObbyBlock3D(10.0f, -3.6f, 2.4f, 1.8f, 1.8f, 0.5f, Color(0xFF8B5CF6), Obby3DKind.MOVING_Y, moveAmp = 1.4f, moveSpeed = 1.7f),
-            ObbyBlock3D(7.2f, -3.6f, 2.8f, 1.8f, 1.8f, 0.5f, Color(0xFF0EA5E9), Obby3DKind.MOVING_Y, moveAmp = -1.4f, moveSpeed = 2.0f),
-            ObbyBlock3D(3.8f, -4.0f, 3.1f, 2.4f, 2.4f, 0.5f, Color(0xFF10B981), Obby3DKind.CHECKPOINT),
+            ObbyBlock3D(10.2f, -3.8f, 2.4f, 1.9f, 1.9f, 0.5f, Color(0xFF8B5CF6), Obby3DKind.MOVING_Y, moveAmp = 1.5f, moveSpeed = 1.6f),
+            ObbyBlock3D(7.3f, -3.8f, 2.8f, 1.9f, 1.9f, 0.5f, Color(0xFF0EA5E9), Obby3DKind.MOVING_Y, moveAmp = -1.5f, moveSpeed = 1.9f),
+            ObbyBlock3D(3.8f, -4.4f, 3.1f, 2.8f, 2.8f, 0.5f, Color(0xFF10B981), Obby3DKind.CHECKPOINT),
 
-            // Stage 4: Puncak Menara Mahkota
-            ObbyBlock3D(1.0f, -3.8f, 3.1f, 1.9f, 1.9f, 0.5f, Color(0xFFF97316), Obby3DKind.BOUNCE),
-            ObbyBlock3D(-2.2f, -4.2f, 4.5f, 2.6f, 2.6f, 0.6f, StarYellow, Obby3DKind.FINISH)
+            // Stage 4: Taman Awan Sakura & Trampolin Tinggi
+            ObbyBlock3D(0.9f, -4.0f, 3.1f, 2.0f, 2.0f, 0.5f, Color(0xFFF97316), Obby3DKind.BOUNCE),
+            ObbyBlock3D(-2.6f, -4.5f, 4.5f, 3.0f, 3.0f, 0.5f, Color(0xFF22C55E), Obby3DKind.CHECKPOINT),
+
+            // Stage 5: Lintasan Zigzag & Lava Atas
+            ObbyBlock3D(-5.8f, -4.0f, 4.8f, 1.9f, 1.9f, 0.5f, Color(0xFFA855F7), Obby3DKind.MOVING_Y, moveAmp = 1.4f, moveSpeed = 1.8f),
+            ObbyBlock3D(-8.6f, -3.6f, 5.1f, 2.0f, 2.0f, 0.5f, Color(0xFF06B6D4), Obby3DKind.SOLID),
+            ObbyBlock3D(-10.8f, -3.6f, 5.05f, 1.4f, 2.0f, 0.45f, LavaRed, Obby3DKind.LAVA),
+            ObbyBlock3D(-12.6f, -4.0f, 5.2f, 2.8f, 2.8f, 0.5f, Color(0xFF10B981), Obby3DKind.CHECKPOINT),
+
+            // Stage 6: Trampolin Terakhir -> Kastil Mahkota Puncak
+            ObbyBlock3D(-12.4f, -0.6f, 5.3f, 2.1f, 2.1f, 0.5f, Color(0xFF06B6D4), Obby3DKind.BOUNCE),
+            ObbyBlock3D(-12.6f, 2.8f, 6.9f, 3.2f, 3.2f, 0.65f, StarYellow, Obby3DKind.FINISH)
         )
     }
 
     val coins = remember {
         listOf(
-            Star3DPos(2.7f, 0.1f, 1.1f),
-            Star3DPos(5.1f, 0.1f, 1.6f),
-            Star3DPos(10.5f, 0.0f, 2.0f),
-            Star3DPos(14.1f, -2.5f, 3.6f),
-            Star3DPos(10.9f, -2.7f, 3.5f),
-            Star3DPos(8.1f, -2.7f, 3.9f),
-            Star3DPos(1.9f, -2.9f, 4.9f)
+            Star3DPos(2.9f, 0.1f, 1.1f),
+            Star3DPos(5.3f, 0.1f, 1.6f),
+            Star3DPos(10.9f, 0.0f, 2.0f),
+            Star3DPos(14.7f, -2.9f, 3.6f),
+            Star3DPos(11.1f, -2.9f, 3.5f),
+            Star3DPos(8.2f, -2.9f, 3.9f),
+            Star3DPos(1.9f, -3.0f, 4.9f),
+            Star3DPos(-1.1f, -3.0f, 5.8f),
+            Star3DPos(-4.8f, -3.0f, 6.0f),
+            Star3DPos(-7.6f, -2.6f, 6.2f),
+            Star3DPos(-11.4f, 1.0f, 7.6f)
         )
     }
 
@@ -185,6 +205,7 @@ fun ObbyParkourGameScreen(
                     velZ = 6.9f
                     grounded = false
                     jumpQueued = false
+                    GameSoundEffects.playJump()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
                     jumpQueued = false
@@ -213,11 +234,16 @@ fun ObbyParkourGameScreen(
                                 cpY = curY + b.d * 0.5f
                                 cpZ = topZ + 0.15f
                                 val nextStage = when {
+                                    idx >= 16 -> 6
+                                    idx >= 12 -> 5
                                     idx >= 10 -> 4
                                     idx >= 7 -> 3
                                     else -> 2
                                 }
-                                if (nextStage > stageNum) stageNum = nextStage
+                                if (nextStage > stageNum) {
+                                    stageNum = nextStage
+                                    GameSoundEffects.playCheckpoint()
+                                }
                             }
                         }
                     }
@@ -230,20 +256,23 @@ fun ObbyParkourGameScreen(
                     when (landed.kind) {
                         Obby3DKind.LAVA -> {
                             pX = cpX; pY = cpY; pZ = cpZ; velZ = 0f
+                            GameSoundEffects.playHit()
                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                         Obby3DKind.BOUNCE -> {
                             velZ = 9.4f
                             grounded = false
+                            GameSoundEffects.playBounce()
                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                         Obby3DKind.FINISH -> {
                             velZ = 0f
                             grounded = true
                             isCompleted = true
+                            GameSoundEffects.playVictory()
                             if (!rewardSent) {
                                 rewardSent = true
-                                val stars = if (collectedCoins.size >= 4) 6L else 5L
+                                val stars = if (collectedCoins.size >= 6) 6L else 5L
                                 onGameCompleted(
                                     GameZone.OBBY,
                                     "Menang Obby 3D (${collectedCoins.size} bintang)",
@@ -265,6 +294,7 @@ fun ObbyParkourGameScreen(
                 coins.forEachIndexed { idx, c ->
                     if (!collectedCoins.contains(idx) && hypot(pX - c.x, pY - c.y) < 0.85f && kotlin.math.abs(pZ - c.z) < 1.3f) {
                         collectedCoins.add(idx)
+                        GameSoundEffects.playCoin()
                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }
@@ -272,6 +302,7 @@ fun ObbyParkourGameScreen(
                 // Fell off sky tower -> respawn at last checkpoint
                 if (pZ < -3.5f) {
                     pX = cpX; pY = cpY; pZ = cpZ; velZ = 0f
+                    GameSoundEffects.playHit()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             }
@@ -324,11 +355,21 @@ fun ObbyParkourGameScreen(
                         val fy = curY + b.d * 0.2f
                         drawPrism3D(cam, fx, fy, b.z + b.h, 0.10f, 0.10f, 1.1f, Color(0xFF1E293B))
                         drawPrism3D(cam, fx, fy, b.z + b.h + 0.65f, 0.55f, 0.12f, 0.40f, BambooGreen)
+                        drawTree3D(cam, b.baseX + 0.45f, curY + 0.45f, b.z + b.h, animTime, TreeKind3D.SAKURA, 0.58f)
                     } else if (b.kind == Obby3DKind.FINISH) {
+                        drawTree3D(cam, b.baseX + 0.5f, curY + 0.5f, b.z + b.h, animTime, TreeKind3D.SAKURA, 0.72f)
+                        drawTree3D(cam, b.baseX + b.w - 0.5f, curY + 0.5f, b.z + b.h, animTime, TreeKind3D.PINE, 0.72f)
                         drawFloatingStar3D(cam, b.baseX + b.w * 0.5f, curY + b.d * 0.5f, b.z + b.h + 1.0f, b.z + b.h, animTime, Color(0xFFFF9F1C), 0.45f)
                     }
                 })
             }
+
+            // Scenic trees on start island + fluttering sky butterflies
+            drawables.add((-1.2f + 1.2f) to {
+                drawTree3D(cam, -1.0f, 1.1f, 0f, animTime, TreeKind3D.OAK, 0.72f)
+                drawButterfly3D(cam, pX, pY, pZ + 2.2f, 2.4f, 1.3f, animTime, Color(0xFFF472B6))
+                drawButterfly3D(cam, pX + 1.5f, pY - 1.5f, pZ + 2.6f, 2.8f, -1.0f, animTime, Color(0xFF38BDF8))
+            })
 
             coins.forEachIndexed { idx, c ->
                 if (!collectedCoins.contains(idx)) {
@@ -380,7 +421,7 @@ fun ObbyParkourGameScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(Icons.Rounded.Flag, contentDescription = null, tint = BambooGreen, modifier = Modifier.size(18.dp))
-                        Text("Tahap $stageNum/4", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Tahap $stageNum/6", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                 }
                 Surface(shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
@@ -395,9 +436,19 @@ fun ObbyParkourGameScreen(
                 }
             }
 
-            Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
-                IconButton(onClick = { resetObby() }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(Icons.Rounded.Replay, contentDescription = "Ulangi Obby")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
+                    IconButton(onClick = { GameSoundEffects.toggleMute() }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(
+                            imageVector = if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "Suara"
+                        )
+                    }
+                }
+                Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
+                    IconButton(onClick = { resetObby() }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.Rounded.Replay, contentDescription = "Ulangi Obby")
+                    }
                 }
             }
         }

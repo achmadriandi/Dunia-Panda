@@ -18,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,16 +50,21 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawFlowerPatch3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
+import com.example.ui.components.drawTree3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.LavaRed
 import com.example.ui.theme.StarYellow
@@ -128,6 +135,7 @@ fun DisasterSurvivalGameScreen(
         if (invuln > 0f || isFinished) return
         lives -= 1
         invuln = 1.4f
+        GameSoundEffects.playHit()
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if (lives <= 0) {
             isFinished = true
@@ -157,11 +165,13 @@ fun DisasterSurvivalGameScreen(
                 if (waveTimer <= 0f) {
                     if (wave < 3) {
                         wave += 1
-                        waveTimer = 10f
+                        waveTimer = 11f
                         meteors.clear()
+                        GameSoundEffects.playCheckpoint()
                     } else {
                         isFinished = true
                         didWinAll = true
+                        GameSoundEffects.playVictory()
                         if (!rewardSent) {
                             rewardSent = true
                             val stars = (5 + if (bonusStars >= 2) 1 else 0).toLong()
@@ -173,18 +183,19 @@ fun DisasterSurvivalGameScreen(
 
                 // Movement + cyclone wind in Wave 3
                 val wind = if (wave == 3) 0.75f else 0f
-                val vx = (joyX + joyY) * 3.3f + wind
-                val vy = (-joyX + joyY) * 3.3f
+                val vx = (joyX + joyY) * 3.4f + wind
+                val vy = (-joyX + joyY) * 3.4f
                 if (hypot(vx, vy) > 0.15f) {
                     walkPhase += dt * 11f
-                    pX = (pX + vx * dt).coerceIn(-3.9f, 3.9f)
-                    pY = (pY + vy * dt).coerceIn(-3.9f, 3.9f)
+                    pX = (pX + vx * dt).coerceIn(-4.8f, 4.8f)
+                    pY = (pY + vy * dt).coerceIn(-4.8f, 4.8f)
                 }
 
                 if (jumpQueued && grounded) {
                     velZ = 6.9f
                     grounded = false
                     jumpQueued = false
+                    GameSoundEffects.playJump()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
                     jumpQueued = false
@@ -242,7 +253,8 @@ fun DisasterSurvivalGameScreen(
 
                 if (hypot(pX - starPos.x, pY - starPos.y) < 0.85f) {
                     bonusStars += 1
-                    starPos = Offset(Random.nextFloat() * 6f - 3f, Random.nextFloat() * 6f - 3f)
+                    starPos = Offset(Random.nextFloat() * 7.6f - 3.8f, Random.nextFloat() * 7.6f - 3.8f)
+                    GameSoundEffects.playCoin()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
@@ -265,9 +277,9 @@ fun DisasterSurvivalGameScreen(
             val scale = minOf(size.width, size.height) * 0.095f
             val cam = Camera3D(pX * 0.65f, pY * 0.65f, pZ * 0.4f, size.width * 0.5f, size.height * 0.56f, scale)
 
-            // 9x9 Island base
-            for (gx in -4..4) {
-                for (gy in -4..4) {
+            // 11x11 Island base
+            for (gx in -5..5) {
+                for (gy in -5..5) {
                     val col = if ((gx + gy) % 2 == 0) Color(0xFF22C55E) else Color(0xFF4ADE80)
                     drawPrism3D(cam, gx - 0.5f, gy - 0.5f, -0.45f, 0.98f, 0.98f, 0.45f, col, hasStuds = true)
                 }
@@ -281,6 +293,30 @@ fun DisasterSurvivalGameScreen(
             }
 
             val drawables = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
+            val windAnim = if (wave == 3) animTime * 2.4f else animTime
+            listOf(
+                Triple(-4.8f, -4.8f, TreeKind3D.PINE),
+                Triple(4.8f, -4.8f, TreeKind3D.OAK),
+                Triple(-4.8f, 4.8f, TreeKind3D.SAKURA),
+                Triple(4.8f, 4.8f, TreeKind3D.BAMBOO),
+                Triple(4.8f, 0.2f, TreeKind3D.OAK),
+                Triple(-4.8f, 0.8f, TreeKind3D.PINE)
+            ).forEach { (tx, ty, kind) ->
+                drawables.add((tx + ty) to { drawTree3D(cam, tx, ty, 0f, windAnim, kind, 0.95f) })
+            }
+            listOf(
+                Triple(-3.4f, 3.8f, Color(0xFFFACC15)),
+                Triple(3.6f, 3.6f, Color(0xFFF43F5E)),
+                Triple(3.8f, -2.8f, Color(0xFFA855F7)),
+                Triple(-3.6f, -0.6f, Color(0xFF38BDF8))
+            ).forEach { (fx, fy, fcol) ->
+                drawables.add((fx + fy) to { drawFlowerPatch3D(cam, fx, fy, 0f, windAnim, fcol) })
+            }
+            drawables.add(11f to {
+                drawButterfly3D(cam, 2.2f, 2.5f, 1.6f, 1.5f, if (wave == 3) 2.5f else 1.2f, animTime, Color(0xFFFACC15))
+                drawButterfly3D(cam, -2.4f, 3.1f, 1.9f, 1.3f, if (wave == 3) -2.4f else -1.1f, animTime, Color(0xFF38BDF8))
+            })
+
             towerBlocks.forEach { b ->
                 drawables.add((b.x + b.w * 0.5f + b.y + b.d * 0.5f) to {
                     drawPrism3D(cam, b.x, b.y, b.z, b.w, b.d, b.h, b.color, hasStuds = true)
@@ -310,11 +346,11 @@ fun DisasterSurvivalGameScreen(
             if (floodHeight > 0.02f) {
                 drawPrism3D(
                     cam = cam,
-                    x = -4.5f,
-                    y = -4.5f,
+                    x = -5.5f,
+                    y = -5.5f,
                     z = 0.01f,
-                    w = 9.0f,
-                    d = 9.0f,
+                    w = 11.0f,
+                    d = 11.0f,
                     h = floodHeight,
                     topColor = Color(0x8806B6D4),
                     leftColor = Color(0x880284C7),
@@ -344,8 +380,18 @@ fun DisasterSurvivalGameScreen(
                         }
                     }
                 }
-                Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF0F172A), shadowElevation = 3.dp) {
-                    Text("${waveTimer.toInt() + 1} dtk", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StarYellow, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.92f), shadowElevation = 3.dp) {
+                        IconButton(onClick = { GameSoundEffects.toggleMute() }, modifier = Modifier.minimumInteractiveComponentSize().testTag("disaster_sound_button")) {
+                            Icon(
+                                if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "Suara"
+                            )
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF0F172A), shadowElevation = 3.dp) {
+                        Text("${waveTimer.toInt() + 1} dtk", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StarYellow, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
                 }
             }
             Surface(shape = RoundedCornerShape(16.dp), color = LavaRed.copy(alpha = 0.92f), modifier = Modifier.align(Alignment.CenterHorizontally)) {

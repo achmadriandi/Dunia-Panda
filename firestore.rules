@@ -29,8 +29,10 @@ service cloud.firestore {
       return accessoryId in [
         'none',
         'chef_hat',
+        'panda_beanie',
         'star_glasses',
         'rainbow_bow',
+        'bell_collar',
         'explorer_hat',
         'gamer_headset',
         'ninja_band',
@@ -47,7 +49,16 @@ service cloud.firestore {
     }
 
     function isValidOutfitColor(colorId) {
-      return colorId in ['ocean', 'emerald', 'coral', 'gold', 'violet', 'midnight'];
+      return colorId in [
+        'ocean',
+        'emerald',
+        'coral',
+        'gold',
+        'violet',
+        'sakura',
+        'midnight',
+        'cyan'
+      ];
     }
 
     function isValidZone(zoneId) {
@@ -75,11 +86,17 @@ service cloud.firestore {
              data.stars is int &&
              data.stars >= 0 &&
              data.stars <= 999999 &&
+             (!('coins' in data) || (data.coins is int && data.coins >= 0 && data.coins <= 999999)) &&
              data.equippedAccessory is string &&
              isValidAccessory(data.equippedAccessory) &&
              data.unlockedAccessories is list &&
              data.unlockedAccessories.size() <= 40 &&
              (data.unlockedAccessories.size() == 0 || data.unlockedAccessories[0] is string) &&
+             (!('unlockedOutfitColors' in data) || (
+               data.unlockedOutfitColors is list &&
+               data.unlockedOutfitColors.size() <= 20 &&
+               (data.unlockedOutfitColors.size() == 0 || data.unlockedOutfitColors[0] is string)
+             )) &&
              data.unlockedStickers is list &&
              data.unlockedStickers.size() <= 40 &&
              (data.unlockedStickers.size() == 0 || data.unlockedStickers[0] is string) &&
@@ -132,8 +149,10 @@ service cloud.firestore {
                          'userId',
                          'pandaName',
                          'stars',
+                         'coins',
                          'equippedAccessory',
                          'unlockedAccessories',
+                         'unlockedOutfitColors',
                          'unlockedStickers',
                          'completedGamesCount',
                          'hapticsEnabled',
@@ -152,8 +171,21 @@ service cloud.firestore {
                        (
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'stars',
+                           'coins',
                            'unlockedStickers',
                            'completedGamesCount',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'stars',
+                           'unlockedStickers',
+                           'completedGamesCount',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'coins',
+                           'equippedAccessory',
+                           'unlockedAccessories',
                            'updatedAt'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
@@ -163,8 +195,23 @@ service cloud.firestore {
                            'updatedAt'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
+                           'coins',
+                           'outfitColor',
+                           'unlockedOutfitColors',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'coins',
+                           'unlockedOutfitColors',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
                            'avatarStyle',
                            'outfitColor',
+                           'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'avatarStyle',
                            'updatedAt'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
@@ -174,8 +221,10 @@ service cloud.firestore {
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'stars',
+                           'coins',
                            'equippedAccessory',
                            'unlockedAccessories',
+                           'unlockedOutfitColors',
                            'unlockedStickers',
                            'completedGamesCount',
                            'avatarStyle',

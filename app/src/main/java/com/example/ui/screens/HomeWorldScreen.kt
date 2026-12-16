@@ -27,22 +27,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
@@ -110,7 +110,7 @@ private enum class HubTab(
 ) {
     PLAZA("Lobi 3D", Icons.Rounded.Public, Icons.Outlined.Home),
     DISCOVER("Jelajah", Icons.Rounded.Explore, Icons.Outlined.Explore),
-    AVATAR("Avatar", Icons.Rounded.Face, Icons.Outlined.Face),
+    AVATAR("Toko", Icons.Rounded.Storefront, Icons.Outlined.Storefront),
     PROFILE("Profil", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
@@ -123,7 +123,8 @@ fun HomeWorldScreen(
     onOpenWardrobe: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectAccessory: (PandaAccessory) -> Unit,
-    onUpdateAppearance: (AvatarStyle, OutfitColor) -> Unit
+    onSelectOutfitColor: (OutfitColor) -> Unit,
+    onSelectAvatarStyle: (AvatarStyle) -> Unit
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -154,12 +155,13 @@ fun HomeWorldScreen(
         val bodyContent: @Composable (Modifier) -> Unit = { contentMod ->
             Column(modifier = contentMod) {
                 HubTopHeader(
+                    coins = progress.coins,
                     stars = progress.stars,
                     onSearchClick = {
                         triggerHaptic()
                         activeTab = HubTab.DISCOVER
                     },
-                    onStarsClick = {
+                    onShopClick = {
                         triggerHaptic()
                         activeTab = HubTab.AVATAR
                     },
@@ -248,7 +250,8 @@ fun HomeWorldScreen(
                         AvatarCatalogBody(
                             progress = progress,
                             onSelectAccessory = onSelectAccessory,
-                            onUpdateAppearance = onUpdateAppearance,
+                            onSelectOutfitColor = onSelectOutfitColor,
+                            onSelectAvatarStyle = onSelectAvatarStyle,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -457,39 +460,40 @@ fun HomeWorldScreen(
 
 @Composable
 private fun HubTopHeader(
+    coins: Long,
     stars: Long,
     onSearchClick: () -> Unit,
-    onStarsClick: () -> Unit,
+    onShopClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = BloxBlue,
                 shadowElevation = 3.dp,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
             Column {
-                Text("Dunia Panda 3D", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                Text("Lobi 3D • 11 Dunia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Dunia Panda 3D", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                Text("11 Dunia • Toko Avatar", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             IconButton(
                 onClick = onSearchClick,
                 modifier = Modifier
@@ -500,20 +504,38 @@ private fun HubTopHeader(
             }
 
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFFFEF3C7),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .testTag("coins_counter_pill")
+                    .clickable(onClick = onShopClick)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.MonetizationOn, contentDescription = "Koin Game", tint = HoneyGold, modifier = Modifier.size(18.dp))
+                    Text("$coins", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color(0xFF78350F))
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .testTag("stars_counter_pill")
-                    .clickable(onClick = onStarsClick)
+                    .clickable(onClick = onShopClick)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Icon(Icons.Rounded.Star, contentDescription = "Jumlah bintang", tint = HoneyGold, modifier = Modifier.size(20.dp))
-                    Text("${stars}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Icon(Icons.Rounded.Star, contentDescription = "Jumlah bintang", tint = HoneyGold, modifier = Modifier.size(17.dp))
+                    Text("$stars", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
 
@@ -780,14 +802,15 @@ private fun ProfileOverviewTab(
                         modifier = Modifier.size(120.dp)
                     )
                     Text(progress.pandaName, style = MaterialTheme.typography.headlineSmall)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatBadgeBox("${progress.stars}", "Bintang", HoneyGold, Modifier.weight(1f))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatBadgeBox("${progress.coins}", "Koin", HoneyGold, Modifier.weight(1f))
+                        StatBadgeBox("${progress.stars}", "Bintang", BambooGreen, Modifier.weight(1f))
                         StatBadgeBox("${progress.completedGamesCount}", "Main", BloxBlue, Modifier.weight(1f))
                         StatBadgeBox("${progress.unlockedStickers.size}/${PandaSticker.entries.size}", "Lencana", GrapePurple, Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = onOpenWardrobe, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
-                            Text("Lemari & Lencana")
+                            Text("Toko Avatar")
                         }
                         Button(
                             onClick = onOpenSettings,

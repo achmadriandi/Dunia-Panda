@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Factory
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,16 +56,21 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawFlowerPatch3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
+import com.example.ui.components.drawTree3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.GrapePurple
 import com.example.ui.theme.HoneyGold
@@ -132,9 +139,12 @@ fun TycoonFactoryGameScreen(
         owned.add(pad.id)
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if (pad.id == "royal_statue" && !rewardSent) {
+            GameSoundEffects.playVictory()
             rewardSent = true
             isCompleted = true
             onGameCompleted(GameZone.TYCOON, "Raja Pabrik Boba 3D", 5L, PandaSticker.TYCOON_BOSS)
+        } else {
+            GameSoundEffects.playUpgrade()
         }
     }
 
@@ -173,6 +183,7 @@ fun TycoonFactoryGameScreen(
                 if (jumpRequest && pZ <= 0.01f) {
                     velZ = 6.0f
                     jumpRequest = false
+                    GameSoundEffects.playJump()
                 } else {
                     jumpRequest = false
                 }
@@ -193,6 +204,7 @@ fun TycoonFactoryGameScreen(
                 if (hypot(pX - 3.2f, pY - 0.0f) < 1.15f && vaultStored > 0) {
                     cash += vaultStored
                     vaultStored = 0
+                    GameSoundEffects.playCoin()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
 
@@ -231,11 +243,17 @@ fun TycoonFactoryGameScreen(
             val scale = minOf(size.width, size.height) * 0.095f
             val cam = Camera3D(pX, pY, pZ * 0.3f, size.width * 0.5f, size.height * 0.52f, scale)
 
-            // 9x9 Factory Floor
-            for (gx in -4..4) {
-                for (gy in -4..4) {
-                    val col = if ((gx + gy) % 2 == 0) Color(0xFFE2E8F0) else Color(0xFFCBD5E1)
-                    drawPrism3D(cam, gx - 0.5f, gy - 0.5f, -0.4f, 0.98f, 0.98f, 0.4f, col, hasStuds = false)
+            // 11x11 Factory Floor with lush green grass garden border
+            for (gx in -5..5) {
+                for (gy in -5..5) {
+                    val isBorder = gx == -5 || gx == 5 || gy == -5 || gy == 5
+                    val col = when {
+                        isBorder && (gx + gy) % 2 == 0 -> Color(0xFF4ADE80)
+                        isBorder -> Color(0xFF22C55E)
+                        (gx + gy) % 2 == 0 -> Color(0xFFE2E8F0)
+                        else -> Color(0xFFCBD5E1)
+                    }
+                    drawPrism3D(cam, gx - 0.5f, gy - 0.5f, -0.4f, 0.98f, 0.98f, 0.4f, col, hasStuds = isBorder)
                 }
             }
 
@@ -243,6 +261,32 @@ fun TycoonFactoryGameScreen(
             drawPrism3D(cam, -3.2f, -0.5f, 0f, 6.2f, 1.0f, 0.25f, Color(0xFF334155))
 
             val drawables = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
+
+            // Perimeter swaying trees, flowers, and butterflies
+            listOf(
+                Triple(-5.0f, -5.0f, TreeKind3D.OAK),
+                Triple(5.0f, -5.0f, TreeKind3D.SAKURA),
+                Triple(-5.0f, 5.0f, TreeKind3D.PINE),
+                Triple(5.0f, 5.0f, TreeKind3D.BAMBOO),
+                Triple(-5.0f, 0.0f, TreeKind3D.SAKURA),
+                Triple(0.0f, -5.0f, TreeKind3D.OAK),
+                Triple(5.0f, 0.0f, TreeKind3D.PINE),
+                Triple(0.0f, 5.0f, TreeKind3D.BAMBOO)
+            ).forEach { (tx, ty, kind) ->
+                drawables.add((tx + ty) to { drawTree3D(cam, tx, ty, 0f, animTime, kind, 0.95f) })
+            }
+            listOf(
+                Triple(-4.9f, -2.5f, Color(0xFFF43F5E)),
+                Triple(4.9f, -2.5f, Color(0xFFFACC15)),
+                Triple(-2.5f, 4.9f, Color(0xFFA855F7)),
+                Triple(2.5f, -4.9f, Color(0xFF38BDF8))
+            ).forEach { (fx, fy, fcol) ->
+                drawables.add((fx + fy) to { drawFlowerPatch3D(cam, fx, fy, 0f, animTime, fcol) })
+            }
+            drawables.add(10f to {
+                drawButterfly3D(cam, -3.2f, -3.2f, 1.6f, 1.5f, 1.3f, animTime, Color(0xFFF472B6))
+                drawButterfly3D(cam, 3.2f, 3.2f, 1.8f, 1.4f, -1.1f, animTime, Color(0xFF38BDF8))
+            })
 
             // Cash Collector Vault Pad on East end (3.2, 0.0)
             drawables.add(3.2f to {
@@ -318,14 +362,24 @@ fun TycoonFactoryGameScreen(
                 }
             }
 
-            Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 3.dp) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Rounded.Factory, contentDescription = null, tint = HoneyGold, modifier = Modifier.size(18.dp))
-                    Text("${owned.size}/${pads.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
+                    IconButton(onClick = { GameSoundEffects.toggleMute() }, modifier = Modifier.minimumInteractiveComponentSize().testTag("tycoon_sound_button")) {
+                        Icon(
+                            if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "Suara"
+                        )
+                    }
+                }
+                Surface(shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 3.dp) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Factory, contentDescription = null, tint = HoneyGold, modifier = Modifier.size(18.dp))
+                        Text("${owned.size}/${pads.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

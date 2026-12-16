@@ -418,6 +418,60 @@ private fun DrawScope.drawAccessory(
                 cornerRadius = CornerRadius(6f, 6f)
             )
         }
+        PandaAccessory.PANDA_BEANIE -> {
+            val topY = cy - headR * 0.86f
+            drawArc(
+                color = Color(0xFF22C55E),
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = Offset(cx - headR * 0.64f, topY - headR * 0.58f),
+                size = Size(headR * 1.28f, headR * 1.05f)
+            )
+            drawRoundRect(
+                color = Color(0xFF15803D),
+                topLeft = Offset(cx - headR * 0.68f, topY - headR * 0.14f),
+                size = Size(headR * 1.36f, headR * 0.22f),
+                cornerRadius = CornerRadius(10f, 10f)
+            )
+            // Bamboo sprout on top
+            drawLine(
+                color = Color(0xFF16A34A),
+                start = Offset(cx, topY - headR * 0.55f),
+                end = Offset(cx, topY - headR * 0.82f),
+                strokeWidth = headR * 0.10f,
+                cap = StrokeCap.Round
+            )
+            drawOval(
+                color = Color(0xFF4ADE80),
+                topLeft = Offset(cx - headR * 0.30f, topY - headR * 0.92f),
+                size = Size(headR * 0.32f, headR * 0.16f)
+            )
+            drawOval(
+                color = Color(0xFF86EFAC),
+                topLeft = Offset(cx, topY - headR * 0.90f),
+                size = Size(headR * 0.30f, headR * 0.15f)
+            )
+        }
+        PandaAccessory.BELL_COLLAR -> {
+            val collarY = cy + headR * 0.84f
+            drawRoundRect(
+                color = Color(0xFFF43F5E),
+                topLeft = Offset(cx - headR * 0.64f, collarY),
+                size = Size(headR * 1.28f, headR * 0.22f),
+                cornerRadius = CornerRadius(10f, 10f)
+            )
+            drawCircle(
+                color = Color(0xFFFFD166),
+                radius = headR * 0.20f,
+                center = Offset(cx, collarY + headR * 0.24f)
+            )
+            drawCircle(
+                color = Color(0xFFB45309),
+                radius = headR * 0.06f,
+                center = Offset(cx, collarY + headR * 0.26f)
+            )
+        }
         PandaAccessory.STAR_GLASSES -> {
             val eyeY = cy - headR * 0.10f
             drawStar(Offset(cx - headR * 0.44f, eyeY), headR * 0.32f, Color(0xFFFFD166))

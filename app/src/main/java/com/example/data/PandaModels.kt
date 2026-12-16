@@ -16,13 +16,21 @@ enum class AvatarStyle(val id: String, val label: String) {
     }
 }
 
-enum class OutfitColor(val id: String, val label: String, val primaryHex: Long, val accentHex: Long) {
-    OCEAN("ocean", "Biru Blox", 0xFF2563EB, 0xFF60A5FA),
-    EMERALD("emerald", "Zamrud", 0xFF10B981, 0xFF6EE7B7),
-    CORAL("coral", "Koral", 0xFFF43F5E, 0xFFFDA4AF),
-    GOLD("gold", "Emas", 0xFFF59E0B, 0xFFFDE68A),
-    VIOLET("violet", "Ungu Siber", 0xFF7C3AED, 0xFFC4B5FD),
-    MIDNIGHT("midnight", "Ninja", 0xFF1E293B, 0xFF94A3B8);
+enum class OutfitColor(
+    val id: String,
+    val label: String,
+    val primaryHex: Long,
+    val accentHex: Long,
+    val costCoins: Long
+) {
+    OCEAN("ocean", "Biru Blox", 0xFF2563EB, 0xFF60A5FA, 0L),
+    EMERALD("emerald", "Zamrud Bambu", 0xFF10B981, 0xFF6EE7B7, 40L),
+    CORAL("coral", "Merah Koral", 0xFFF43F5E, 0xFFFDA4AF, 60L),
+    GOLD("gold", "Emas Madu", 0xFFF59E0B, 0xFFFDE68A, 90L),
+    VIOLET("violet", "Ungu Siber", 0xFF7C3AED, 0xFFC4B5FD, 120L),
+    SAKURA("sakura", "Pink Sakura", 0xFFEC4899, 0xFFFBCFE8, 140L),
+    MIDNIGHT("midnight", "Hitam Ninja", 0xFF1E293B, 0xFF94A3B8, 150L),
+    CYAN("cyan", "Biru Neon", 0xFF06B6D4, 0xFFA5F3FC, 180L);
 
     companion object {
         fun fromId(raw: String?): OutfitColor =
@@ -30,24 +38,32 @@ enum class OutfitColor(val id: String, val label: String, val primaryHex: Long, 
     }
 }
 
+enum class AccessoryCategory(val label: String) {
+    HAT("Topi"),
+    ACCESSORY("Aksesori")
+}
+
 enum class PandaAccessory(
     val id: String,
     val title: String,
-    val costStars: Long,
+    val category: AccessoryCategory,
+    val costCoins: Long,
     val description: String
 ) {
-    NONE("none", "Polos Alami", 0L, "Poko tampil keren dengan jaket andalannya."),
-    CHEF_HAT("chef_hat", "Topi Koki", 2L, "Siap memanggang kue manis di dapur!"),
-    STAR_GLASSES("star_glasses", "Kacamata Bintang", 3L, "Gaya keren untuk petualang cilik!"),
-    RAINBOW_BOW("rainbow_bow", "Pita Pelangi", 3L, "Pita warna-warni yang ceria."),
-    EXPLORER_HAT("explorer_hat", "Topi Petualang", 4L, "Cocok untuk berburu harta karun!"),
-    GAMER_HEADSET("gamer_headset", "Headset Neon", 4L, "Perlengkapan wajib juara arcade & balap!"),
-    NINJA_BAND("ninja_band", "Ikat Ninja", 5L, "Tangkas melompat di setiap rintangan Obby!"),
-    CROWN("crown", "Mahkota Emas", 6L, "Mahkota berkilau untuk juara Dunia Panda!"),
-    CYBER_VISOR("cyber_visor", "Visor Siber", 7L, "Kacamata masa depan dengan kilau neon."),
-    WIZARD_HAT("wizard_hat", "Topi Penyihir", 8L, "Topi berbintang penuh keajaiban pet."),
-    ASTRONAUT("astronaut", "Helm Angkasa", 9L, "Siap meluncur menaklukkan hujan meteor!"),
-    ANGEL_HALO("angel_halo", "Mahkota Cahaya", 12L, "Halo emas bercahaya untuk kolektor sejati!");
+    NONE("none", "Polos Alami", AccessoryCategory.ACCESSORY, 0L, "Bayi panda Poko tampil manis apa adanya."),
+    CHEF_HAT("chef_hat", "Topi Koki", AccessoryCategory.HAT, 50L, "Topi koki putih untuk memasak kue lezat!"),
+    PANDA_BEANIE("panda_beanie", "Topi Daun Bambu", AccessoryCategory.HAT, 70L, "Topi rajut imut dengan pucuk bambu segar!"),
+    EXPLORER_HAT("explorer_hat", "Topi Petualang", AccessoryCategory.HAT, 95L, "Cocok untuk berburu koin dan harta karun!"),
+    CROWN("crown", "Mahkota Emas", AccessoryCategory.HAT, 160L, "Mahkota berkilau untuk pangeran & putri panda!"),
+    WIZARD_HAT("wizard_hat", "Topi Penyihir", AccessoryCategory.HAT, 210L, "Topi berbintang penuh keajaiban pet!"),
+    ASTRONAUT("astronaut", "Helm Angkasa", AccessoryCategory.HAT, 260L, "Siap meluncur menaklukkan hujan meteor!"),
+    RAINBOW_BOW("rainbow_bow", "Pita Pelangi", AccessoryCategory.ACCESSORY, 60L, "Pita warna-warni ceria di telinga bayi panda."),
+    STAR_GLASSES("star_glasses", "Kacamata Bintang", AccessoryCategory.ACCESSORY, 80L, "Gaya keren untuk petualang cilik!"),
+    BELL_COLLAR("bell_collar", "Kalung Lonceng", AccessoryCategory.ACCESSORY, 100L, "Kalung pita merah dengan lonceng emas lucu!"),
+    GAMER_HEADSET("gamer_headset", "Headset Neon", AccessoryCategory.ACCESSORY, 130L, "Perlengkapan wajib juara arcade & balap!"),
+    NINJA_BAND("ninja_band", "Ikat Ninja", AccessoryCategory.ACCESSORY, 150L, "Tangkas melompat di setiap rintangan Obby!"),
+    CYBER_VISOR("cyber_visor", "Visor Siber", AccessoryCategory.ACCESSORY, 190L, "Kacamata masa depan dengan kilau neon."),
+    ANGEL_HALO("angel_halo", "Halo Cahaya", AccessoryCategory.ACCESSORY, 280L, "Halo emas bercahaya untuk kolektor sejati!");
 
     companion object {
         fun fromId(raw: String?): PandaAccessory =
@@ -235,8 +251,10 @@ data class PlayerProgress(
     val userId: String = "",
     val pandaName: String = "Poko",
     val stars: Long = 0L,
+    val coins: Long = 150L,
     val equippedAccessory: String = PandaAccessory.NONE.id,
     val unlockedAccessories: List<String> = listOf(PandaAccessory.NONE.id),
+    val unlockedOutfitColors: List<String> = listOf(OutfitColor.OCEAN.id),
     val unlockedStickers: List<String> = emptyList(),
     val completedGamesCount: Long = 0L,
     val hapticsEnabled: Boolean = true,

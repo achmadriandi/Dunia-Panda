@@ -73,8 +73,10 @@ test("Authenticated owner can create, customize avatar, and record new Roblox-st
       userId: ALICE_UID,
       pandaName: "Poko",
       stars: 3,
+      coins: 150,
       equippedAccessory: "none",
       unlockedAccessories: ["none"],
+      unlockedOutfitColors: ["ocean"],
       unlockedStickers: [],
       completedGamesCount: 0,
       hapticsEnabled: true,
@@ -85,31 +87,41 @@ test("Authenticated owner can create, customize avatar, and record new Roblox-st
     })
   );
 
-  // Reward update action from new Obby / Tycoon worlds
+  // Reward update action from new Obby / Tycoon worlds (stars + coins)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       stars: 8,
+      coins: 300,
       unlockedStickers: ["sticker_obby"],
       completedGamesCount: 1,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Wardrobe update action with new accessories
+  // Shop purchase: hat / baby panda accessory using game coins
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      stars: 4,
-      equippedAccessory: "gamer_headset",
-      unlockedAccessories: ["none", "gamer_headset"],
+      coins: 200,
+      equippedAccessory: "bell_collar",
+      unlockedAccessories: ["none", "bell_collar"],
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Avatar appearance update action
+  // Shop purchase: outfit color using game coins
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      avatarStyle: "blocky",
-      outfitColor: "violet",
+      coins: 60,
+      outfitColor: "sakura",
+      unlockedOutfitColors: ["ocean", "sakura"],
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Avatar style switch action
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      avatarStyle: "classic",
       updatedAt: new Date(Date.now() - 300),
     })
   );

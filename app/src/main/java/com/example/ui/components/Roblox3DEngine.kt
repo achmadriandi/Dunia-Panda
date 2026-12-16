@@ -241,6 +241,15 @@ fun DrawScope.drawRobloxCharacter3D(
         PandaAccessory.CHEF_HAT -> {
             drawPrism3D(cam, wx - 0.22f * s, wy - 0.16f * s, headZ + 0.52f * s, 0.44f * s, 0.32f * s, 0.34f * s, Color.White)
         }
+        PandaAccessory.PANDA_BEANIE -> {
+            drawPrism3D(cam, wx - 0.26f * s, wy - 0.20f * s, headZ + 0.50f * s, 0.52f * s, 0.40f * s, 0.22f * s, Color(0xFF22C55E))
+            drawPrism3D(cam, wx - 0.08f * s, wy - 0.06f * s, headZ + 0.72f * s, 0.16f * s, 0.12f * s, 0.14f * s, Color(0xFF86EFAC))
+        }
+        PandaAccessory.BELL_COLLAR -> {
+            drawPrism3D(cam, wx - 0.30f * s, wy - 0.18f * s, baseZ + 0.92f * s, 0.60f * s, 0.36f * s, 0.09f * s, Color(0xFFF43F5E))
+            val bellPos = cam.project(wx, wy + 0.20f * s, baseZ + 0.88f * s)
+            drawCircle(Color(0xFFFFD166), cam.scale * 0.10f * s, bellPos)
+        }
         PandaAccessory.EXPLORER_HAT -> {
             drawPrism3D(cam, wx - 0.34f * s, wy - 0.26f * s, headZ + 0.50f * s, 0.68f * s, 0.52f * s, 0.08f * s, Color(0xFFD4A373))
             drawPrism3D(cam, wx - 0.20f * s, wy - 0.16f * s, headZ + 0.58f * s, 0.40f * s, 0.32f * s, 0.22f * s, Color(0xFFBC8A5F))
@@ -305,13 +314,100 @@ fun DrawScope.drawFloatingStar3D(
     drawStar(pt, cam.scale * radiusScale, color)
 }
 
+enum class TreeKind3D { OAK, PINE, SAKURA, BAMBOO }
+
 /**
- * 3D Blocky Tree for lobbies & islands.
+ * 3D Blocky Tree with lush styles (Oak, Pine, Sakura, Bamboo) and gentle wind-sway animation.
  */
-fun DrawScope.drawTree3D(cam: Camera3D, wx: Float, wy: Float, wz: Float) {
-    drawPrism3D(cam, wx - 0.16f, wy - 0.16f, wz, 0.32f, 0.32f, 0.85f, Color(0xFF92400E))
-    drawPrism3D(cam, wx - 0.55f, wy - 0.55f, wz + 0.85f, 1.10f, 1.10f, 0.72f, Color(0xFF22C55E), hasStuds = true)
-    drawPrism3D(cam, wx - 0.38f, wy - 0.38f, wz + 1.55f, 0.76f, 0.76f, 0.52f, Color(0xFF4ADE80), hasStuds = true)
+fun DrawScope.drawTree3D(
+    cam: Camera3D,
+    wx: Float,
+    wy: Float,
+    wz: Float,
+    animTime: Float = 0f,
+    kind: TreeKind3D = TreeKind3D.OAK,
+    scale: Float = 1f
+) {
+    val sway = sin(animTime * 2.1f + wx * 0.9f + wy * 0.7f) * 0.055f * scale
+    // Ground shadow under tree
+    val sh = cam.project(wx, wy, wz + 0.02f)
+    drawOval(
+        color = Color(0x30000000),
+        topLeft = Offset(sh.x - cam.scale * 0.56f * scale, sh.y - cam.scale * 0.28f * scale),
+        size = androidx.compose.ui.geometry.Size(cam.scale * 1.12f * scale, cam.scale * 0.56f * scale)
+    )
+
+    when (kind) {
+        TreeKind3D.OAK -> {
+            drawPrism3D(cam, wx - 0.16f * scale, wy - 0.16f * scale, wz, 0.32f * scale, 0.32f * scale, 0.90f * scale, Color(0xFF92400E))
+            drawPrism3D(cam, wx - 0.58f * scale + sway, wy - 0.58f * scale, wz + 0.88f * scale, 1.16f * scale, 1.16f * scale, 0.74f * scale, Color(0xFF22C55E), hasStuds = true)
+            drawPrism3D(cam, wx - 0.38f * scale + sway * 1.4f, wy - 0.38f * scale, wz + 1.60f * scale, 0.76f * scale, 0.76f * scale, 0.54f * scale, Color(0xFF4ADE80), hasStuds = true)
+        }
+        TreeKind3D.PINE -> {
+            drawPrism3D(cam, wx - 0.14f * scale, wy - 0.14f * scale, wz, 0.28f * scale, 0.28f * scale, 0.75f * scale, Color(0xFF78350F))
+            drawPrism3D(cam, wx - 0.62f * scale + sway * 0.6f, wy - 0.62f * scale, wz + 0.72f * scale, 1.24f * scale, 1.24f * scale, 0.54f * scale, Color(0xFF15803D), hasStuds = true)
+            drawPrism3D(cam, wx - 0.45f * scale + sway * 1.1f, wy - 0.45f * scale, wz + 1.26f * scale, 0.90f * scale, 0.90f * scale, 0.50f * scale, Color(0xFF16A34A), hasStuds = true)
+            drawPrism3D(cam, wx - 0.28f * scale + sway * 1.6f, wy - 0.28f * scale, wz + 1.76f * scale, 0.56f * scale, 0.56f * scale, 0.46f * scale, Color(0xFF22C55E), hasStuds = true)
+        }
+        TreeKind3D.SAKURA -> {
+            drawPrism3D(cam, wx - 0.15f * scale, wy - 0.15f * scale, wz, 0.30f * scale, 0.30f * scale, 0.88f * scale, Color(0xFF7C2D12))
+            drawPrism3D(cam, wx - 0.60f * scale + sway, wy - 0.60f * scale, wz + 0.86f * scale, 1.20f * scale, 1.20f * scale, 0.68f * scale, Color(0xFFF472B6), hasStuds = true, glowAlpha = 0.10f)
+            drawPrism3D(cam, wx - 0.38f * scale + sway * 1.4f, wy - 0.38f * scale, wz + 1.52f * scale, 0.76f * scale, 0.76f * scale, 0.48f * scale, Color(0xFFFBCFE8), hasStuds = true)
+        }
+        TreeKind3D.BAMBOO -> {
+            val offsets = listOf(Offset(-0.20f, -0.14f), Offset(0.18f, 0.10f), Offset(-0.04f, 0.22f))
+            offsets.forEachIndexed { idx, off ->
+                val h = (1.5f + idx * 0.35f) * scale
+                drawPrism3D(cam, wx + off.x * scale + sway * (idx + 1) * 0.5f, wy + off.y * scale, wz, 0.16f * scale, 0.16f * scale, h, if (idx % 2 == 0) Color(0xFF22C55E) else Color(0xFF4ADE80))
+                drawPrism3D(cam, wx + (off.x - 0.10f) * scale + sway * (idx + 1) * 0.7f, wy + (off.y - 0.10f) * scale, wz + h, 0.36f * scale, 0.36f * scale, 0.24f * scale, Color(0xFF86EFAC))
+            }
+        }
+    }
+}
+
+/**
+ * Animated blooming flower patch on grass tiles.
+ */
+fun DrawScope.drawFlowerPatch3D(
+    cam: Camera3D,
+    wx: Float,
+    wy: Float,
+    wz: Float,
+    animTime: Float,
+    petalColor: Color
+) {
+    val bob = sin(animTime * 3.0f + wx * 2f + wy) * 0.03f
+    val stem = cam.project(wx, wy, wz + 0.14f + bob)
+    drawCircle(Color(0xFF16A34A), cam.scale * 0.14f, cam.project(wx, wy, wz + 0.03f))
+    drawCircle(petalColor, cam.scale * 0.11f, stem)
+    drawCircle(Color(0xFFFEF08A), cam.scale * 0.05f, stem)
+}
+
+/**
+ * Fluttering butterfly / bird orbiting playfully in 3D space.
+ */
+fun DrawScope.drawButterfly3D(
+    cam: Camera3D,
+    centerX: Float,
+    centerY: Float,
+    baseZ: Float,
+    radius: Float,
+    speed: Float,
+    animTime: Float,
+    color: Color
+) {
+    val angle = animTime * speed + centerX
+    val bx = centerX + cos(angle) * radius
+    val by = centerY + sin(angle) * radius
+    val bz = baseZ + sin(animTime * 4.5f + centerY) * 0.25f
+    val pt = cam.project(bx, by, bz)
+    val flap = kotlin.math.abs(sin(animTime * 15f)) * 0.09f + 0.04f
+    drawOval(
+        color = color,
+        topLeft = Offset(pt.x - cam.scale * flap, pt.y - cam.scale * 0.07f),
+        size = androidx.compose.ui.geometry.Size(cam.scale * flap * 2f, cam.scale * 0.14f)
+    )
+    drawCircle(Color(0xFF0F172A), cam.scale * 0.03f, pt)
 }
 
 /**

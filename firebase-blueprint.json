@@ -2,22 +2,24 @@
   "entities": {
     "PlayerProgress": {
       "title": "PlayerProgress",
-      "description": "Progress bermain anak di Dunia Panda termasuk bintang, aksesori, gaya avatar bloky, stiker, dan preferensi.",
+      "description": "Progress bermain anak di Dunia Panda termasuk bintang, koin game, warna baju terbuka, topi & aksesori bayi panda, stiker, dan preferensi.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "UID pengguna terautentikasi." },
         "pandaName": { "type": "string", "description": "Nama avatar pemain." },
-        "stars": { "type": "integer", "description": "Jumlah bintang/koin yang dikumpulkan dari dunia game." },
+        "stars": { "type": "integer", "description": "Jumlah bintang petualangan yang dikumpulkan." },
+        "coins": { "type": "integer", "description": "Jumlah koin game untuk membeli warna baju, topi, dan aksesori bayi panda." },
         "equippedAccessory": {
           "type": "string",
           "enum": [
-            "none", "chef_hat", "star_glasses", "rainbow_bow", "explorer_hat",
-            "gamer_headset", "ninja_band", "crown", "cyber_visor",
+            "none", "chef_hat", "panda_beanie", "star_glasses", "rainbow_bow", "bell_collar",
+            "explorer_hat", "gamer_headset", "ninja_band", "crown", "cyber_visor",
             "wizard_hat", "astronaut", "angel_halo"
           ],
-          "description": "ID aksesori yang sedang dipakai."
+          "description": "ID topi atau aksesori yang sedang dipakai."
         },
-        "unlockedAccessories": { "type": "array", "description": "Daftar ID aksesori yang sudah dibuka." },
+        "unlockedAccessories": { "type": "array", "description": "Daftar ID topi & aksesori yang sudah dibeli." },
+        "unlockedOutfitColors": { "type": "array", "description": "Daftar ID warna baju yang sudah dibeli." },
         "unlockedStickers": { "type": "array", "description": "Daftar ID lencana dunia yang sudah didapat." },
         "completedGamesCount": { "type": "integer", "description": "Total sesi dunia game yang telah diselesaikan." },
         "hapticsEnabled": { "type": "boolean", "description": "Status getaran sentuhan interaktif." },
@@ -28,8 +30,8 @@
         },
         "outfitColor": {
           "type": "string",
-          "enum": ["ocean", "emerald", "coral", "gold", "violet", "midnight"],
-          "description": "Warna jaket atau seragam karakter."
+          "enum": ["ocean", "emerald", "coral", "gold", "violet", "sakura", "midnight", "cyan"],
+          "description": "Warna baju atau jaket karakter yang sedang dipakai."
         },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

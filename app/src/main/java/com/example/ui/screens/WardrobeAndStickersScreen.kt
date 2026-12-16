@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,17 +40,20 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,33 +61,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.audio.GameSoundEffects
+import com.example.data.AccessoryCategory
 import com.example.data.AvatarStyle
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.data.PlayerProgress
 import com.example.ui.components.PandaAvatarCanvas
+import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BambooLight
+import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.BloxBlueSoft
+import com.example.ui.theme.HoneyGold
 import com.example.ui.theme.StarYellow
+
+private enum class ShopCategoryFilter(val id: String, val label: String) {
+    ALL("all", "Semua"),
+    OUTFIT("outfit", "Warna Baju"),
+    HAT("hat", "Topi"),
+    ACCESSORY("accessory", "Aksesori")
+}
+
+private sealed interface PendingShopPurchase {
+    data class Outfit(val outfitColor: OutfitColor) : PendingShopPurchase
+    data class Accessory(val accessory: PandaAccessory) : PendingShopPurchase
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WardrobeAndStickersScreen(
     progress: PlayerProgress,
     onSelectAccessory: (PandaAccessory) -> Unit,
-    onUpdateAppearance: (AvatarStyle, OutfitColor) -> Unit,
+    onSelectOutfitColor: (OutfitColor) -> Unit,
+    onSelectAvatarStyle: (AvatarStyle) -> Unit,
     onBack: (() -> Unit)? = null
 ) {
     val content: @Composable (Modifier) -> Unit = { containerModifier ->
         AvatarCatalogBody(
             progress = progress,
             onSelectAccessory = onSelectAccessory,
-            onUpdateAppearance = onUpdateAppearance,
+            onSelectOutfitColor = onSelectOutfitColor,
+            onSelectAvatarStyle = onSelectAvatarStyle,
             modifier = containerModifier
         )
     }
@@ -109,29 +140,10 @@ fun WardrobeAndStickersScreen(
                         }
                     },
                     actions = {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        CoinBalancePill(
+                            coins = progress.coins,
                             modifier = Modifier.padding(end = 12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Star,
-                                    contentDescription = null,
-                                    tint = StarYellow,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "${progress.stars}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
+                        )
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                         containerColor = Color.Transparent
@@ -156,13 +168,34 @@ fun WardrobeAndStickersScreen(
 fun AvatarCatalogBody(
     progress: PlayerProgress,
     onSelectAccessory: (PandaAccessory) -> Unit,
-    onUpdateAppearance: (AvatarStyle, OutfitColor) -> Unit,
+    onSelectOutfitColor: (OutfitColor) -> Unit,
+    onSelectAvatarStyle: (AvatarStyle) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    val equipped = PandaAccessory.fromId(progress.equippedAccessory)
+    var shopFilter by remember { mutableStateOf(ShopCategoryFilter.ALL) }
+    var previewOutfit by remember { mutableStateOf<OutfitColor?>(null) }
+    var previewAccessory by remember { mutableStateOf<PandaAccessory?>(null) }
+    var pendingPurchase by remember { mutableStateOf<PendingShopPurchase?>(null) }
+
+    val equippedAccessory = PandaAccessory.fromId(progress.equippedAccessory)
     val currentStyle = AvatarStyle.fromId(progress.avatarStyle)
-    val currentOutfit = OutfitColor.fromId(progress.outfitColor)
+    val equippedOutfit = OutfitColor.fromId(progress.outfitColor)
+
+    val displayOutfit = previewOutfit ?: equippedOutfit
+    val displayAccessory = previewAccessory ?: equippedAccessory
+    val isPreviewing = previewOutfit != null || previewAccessory != null
+
+    val hatItems = remember { PandaAccessory.entries.filter { it.category == AccessoryCategory.HAT } }
+    val accessoryItems = remember { PandaAccessory.entries.filter { it.category == AccessoryCategory.ACCESSORY } }
+
+    fun feedbackTap() {
+        GameSoundEffects.playTap()
+        if (progress.hapticsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     Box(
         modifier = modifier,
@@ -172,10 +205,10 @@ fun AvatarCatalogBody(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Live 3D-styled Avatar Stage
+            // Live Baby Panda Try-On Stage Card
             item {
                 Card(
                     shape = RoundedCornerShape(28.dp),
@@ -187,33 +220,87 @@ fun AvatarCatalogBody(
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(BloxBlueSoft, BambooLight.copy(alpha = 0.7f))
+                                    listOf(BloxBlueSoft, BambooLight.copy(alpha = 0.78f))
                                 )
                             )
-                            .padding(18.dp),
+                            .padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        PandaAvatarCanvas(
-                            accessory = equipped,
-                            avatarStyle = currentStyle,
-                            outfitColor = currentOutfit,
-                            modifier = Modifier.size(172.dp)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isPreviewing) HoneyGold else BambooGreen
+                                ) {
+                                    Text(
+                                        text = if (isPreviewing) "Mode Coba" else "Dipakai",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                if (isPreviewing) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        modifier = Modifier
+                                            .clickable {
+                                                feedbackTap()
+                                                previewOutfit = null
+                                                previewAccessory = null
+                                            }
+                                            .testTag("preview_reset_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = "Reset pratinjau", tint = Color(0xFF1E293B), modifier = Modifier.size(16.dp))
+                                            Text("Reset", style = MaterialTheme.typography.labelMedium, color = Color(0xFF1E293B))
+                                        }
+                                    }
+                                }
+                            }
+
+                            CoinBalancePill(
+                                coins = progress.coins,
+                                modifier = Modifier.testTag("shop_coin_balance_pill")
+                            )
+                        }
+
                         Spacer(Modifier.height(6.dp))
+
+                        PandaAvatarCanvas(
+                            accessory = displayAccessory,
+                            avatarStyle = currentStyle,
+                            outfitColor = displayOutfit,
+                            modifier = Modifier.size(168.dp)
+                        )
+
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${progress.pandaName} • ${equipped.title}",
+                            text = "${progress.pandaName} • ${displayAccessory.title}",
                             style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                             color = Color(0xFF18202C)
                         )
                         Text(
-                            text = equipped.description,
+                            text = "Baju ${displayOutfit.label} • Ketuk item untuk mencoba!",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(0xFF3E4C61)
                         )
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                        // Style Switcher: Blocky 3D vs Classic
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -222,56 +309,23 @@ fun AvatarCatalogBody(
                                 val isSelected = currentStyle == style
                                 FilterChip(
                                     selected = isSelected,
-                                    onClick = { onUpdateAppearance(style, currentOutfit) },
+                                    onClick = {
+                                        feedbackTap()
+                                        onSelectAvatarStyle(style)
+                                    },
                                     label = { Text("Gaya ${style.label}") },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(48.dp)
                                         .testTag("avatar_style_${style.id}")
                                 )
-                            }
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        // Outfit Color Picker
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            items(OutfitColor.entries, key = { it.id }) { colorOpt ->
-                                val selected = colorOpt == currentOutfit
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(colorOpt.primaryHex),
-                                    modifier = Modifier
-                                        .size(if (selected) 44.dp else 38.dp)
-                                        .border(
-                                            width = if (selected) 3.dp else 1.5.dp,
-                                            color = if (selected) Color.White else Color(0x33000000),
-                                            shape = CircleShape
-                                        )
-                                        .clickable { onUpdateAppearance(currentStyle, colorOpt) }
-                                        .testTag("outfit_color_${colorOpt.id}")
-                                ) {
-                                    if (selected) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = colorOpt.label,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
                 }
             }
 
-            // Segmented Filter Tabs
+            // Segmented Top Tabs: Toko Avatar vs Lencana
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -279,12 +333,15 @@ fun AvatarCatalogBody(
                 ) {
                     FilterChip(
                         selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
+                        onClick = {
+                            feedbackTap()
+                            selectedTab = 0
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
                         label = {
-                            Text(
-                                "Katalog (${progress.unlockedAccessories.size}/${PandaAccessory.entries.size})",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            Text("Toko Avatar", style = MaterialTheme.typography.labelLarge)
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -293,7 +350,13 @@ fun AvatarCatalogBody(
                     )
                     FilterChip(
                         selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
+                        onClick = {
+                            feedbackTap()
+                            selectedTab = 1
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
                         label = {
                             Text(
                                 "Lencana (${progress.unlockedStickers.size}/${PandaSticker.entries.size})",
@@ -309,117 +372,163 @@ fun AvatarCatalogBody(
             }
 
             if (selectedTab == 0) {
-                items(PandaAccessory.entries, key = { it.id }) { item ->
-                    val isUnlocked = progress.unlockedAccessories.contains(item.id)
-                    val isEquipped = progress.equippedAccessory == item.id
-                    val canAfford = progress.stars >= item.costStars
-
-                    Card(
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isEquipped) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("accessory_card_${item.id}")
+                // Shop Category Filter Chips
+                item {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
+                        items(ShopCategoryFilter.entries, key = { it.id }) { filter ->
+                            FilterChip(
+                                selected = shopFilter == filter,
+                                onClick = {
+                                    feedbackTap()
+                                    shopFilter = filter
+                                },
+                                label = { Text(filter.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BloxBlue,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("shop_filter_${filter.id}")
+                            )
+                        }
+                    }
+                }
+
+                // Section 1: Warna Baju Bayi Panda
+                if (shopFilter == ShopCategoryFilter.ALL || shopFilter == ShopCategoryFilter.OUTFIT) {
+                    item {
+                        ShopSectionHeader(
+                            title = "Warna Baju Bayi Panda",
+                            unlockedCount = progress.unlockedOutfitColors.distinct().size,
+                            totalCount = OutfitColor.entries.size
+                        )
+                    }
+                    items(OutfitColor.entries.chunked(2), key = { row -> row.joinToString("-") { it.id } }) { rowColors ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                PandaAvatarCanvas(
-                                    accessory = item,
-                                    avatarStyle = currentStyle,
-                                    outfitColor = currentOutfit,
-                                    isHappyBounce = false,
-                                    modifier = Modifier.size(58.dp)
-                                )
-                            }
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = item.description,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            when {
-                                isEquipped -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.primary
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = "Sedang dipakai",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = "Dipakai",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onPrimary
-                                            )
+                            rowColors.forEach { colorOpt ->
+                                val isUnlocked = colorOpt.costCoins == 0L || progress.unlockedOutfitColors.contains(colorOpt.id)
+                                val isEquipped = equippedOutfit == colorOpt
+                                val isPreviewSelected = previewOutfit == colorOpt
+                                OutfitColorShopCard(
+                                    outfitColor = colorOpt,
+                                    isUnlocked = isUnlocked,
+                                    isEquipped = isEquipped,
+                                    isPreviewed = isPreviewSelected,
+                                    playerCoins = progress.coins,
+                                    onCardPreview = {
+                                        feedbackTap()
+                                        previewOutfit = if (isEquipped) null else colorOpt
+                                    },
+                                    onActionClick = {
+                                        if (isUnlocked) {
+                                            feedbackTap()
+                                            previewOutfit = null
+                                            onSelectOutfitColor(colorOpt)
+                                        } else if (progress.coins >= colorOpt.costCoins) {
+                                            feedbackTap()
+                                            previewOutfit = colorOpt
+                                            pendingPurchase = PendingShopPurchase.Outfit(colorOpt)
+                                        } else {
+                                            GameSoundEffects.playHit()
+                                            onSelectOutfitColor(colorOpt)
                                         }
-                                    }
-                                }
-                                isUnlocked -> {
-                                    Button(
-                                        onClick = { onSelectAccessory(item) },
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Text("Pakai")
-                                    }
-                                }
-                                else -> {
-                                    Button(
-                                        onClick = { onSelectAccessory(item) },
-                                        enabled = canAfford,
-                                        shape = RoundedCornerShape(16.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.secondary
-                                        ),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Star,
-                                            contentDescription = null,
-                                            tint = StarYellow,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("${item.costStars}")
-                                    }
-                                }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowColors.size == 1) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
+                    }
+                }
+
+                // Section 2: Topi Bayi Panda
+                if (shopFilter == ShopCategoryFilter.ALL || shopFilter == ShopCategoryFilter.HAT) {
+                    item {
+                        ShopSectionHeader(
+                            title = "Topi Bayi Panda",
+                            unlockedCount = hatItems.count { progress.unlockedAccessories.contains(it.id) },
+                            totalCount = hatItems.size
+                        )
+                    }
+                    items(hatItems, key = { it.id }) { item ->
+                        AccessoryShopCard(
+                            item = item,
+                            currentStyle = currentStyle,
+                            displayOutfit = displayOutfit,
+                            isUnlocked = progress.unlockedAccessories.contains(item.id),
+                            isEquipped = equippedAccessory == item,
+                            isPreviewed = previewAccessory == item,
+                            playerCoins = progress.coins,
+                            onPreviewClick = {
+                                feedbackTap()
+                                previewAccessory = if (equippedAccessory == item) null else item
+                            },
+                            onActionClick = {
+                                val unlocked = progress.unlockedAccessories.contains(item.id)
+                                if (unlocked) {
+                                    feedbackTap()
+                                    previewAccessory = null
+                                    onSelectAccessory(item)
+                                } else if (progress.coins >= item.costCoins) {
+                                    feedbackTap()
+                                    previewAccessory = item
+                                    pendingPurchase = PendingShopPurchase.Accessory(item)
+                                } else {
+                                    GameSoundEffects.playHit()
+                                    onSelectAccessory(item)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // Section 3: Aksesori Bayi Panda
+                if (shopFilter == ShopCategoryFilter.ALL || shopFilter == ShopCategoryFilter.ACCESSORY) {
+                    item {
+                        ShopSectionHeader(
+                            title = "Aksesori Bayi Panda",
+                            unlockedCount = accessoryItems.count { progress.unlockedAccessories.contains(it.id) },
+                            totalCount = accessoryItems.size
+                        )
+                    }
+                    items(accessoryItems, key = { it.id }) { item ->
+                        AccessoryShopCard(
+                            item = item,
+                            currentStyle = currentStyle,
+                            displayOutfit = displayOutfit,
+                            isUnlocked = progress.unlockedAccessories.contains(item.id),
+                            isEquipped = equippedAccessory == item,
+                            isPreviewed = previewAccessory == item,
+                            playerCoins = progress.coins,
+                            onPreviewClick = {
+                                feedbackTap()
+                                previewAccessory = if (equippedAccessory == item) null else item
+                            },
+                            onActionClick = {
+                                val unlocked = progress.unlockedAccessories.contains(item.id)
+                                if (unlocked) {
+                                    feedbackTap()
+                                    previewAccessory = null
+                                    onSelectAccessory(item)
+                                } else if (progress.coins >= item.costCoins) {
+                                    feedbackTap()
+                                    previewAccessory = item
+                                    pendingPurchase = PendingShopPurchase.Accessory(item)
+                                } else {
+                                    GameSoundEffects.playHit()
+                                    onSelectAccessory(item)
+                                }
+                            }
+                        )
                     }
                 }
             } else {
@@ -476,6 +585,421 @@ fun AvatarCatalogBody(
                                 color = if (unlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+            }
+
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+
+    // Purchase Confirmation Dialog
+    val purchase = pendingPurchase
+    if (purchase != null) {
+        val itemTitle = when (purchase) {
+            is PendingShopPurchase.Outfit -> "Baju ${purchase.outfitColor.label}"
+            is PendingShopPurchase.Accessory -> purchase.accessory.title
+        }
+        val itemCategory = when (purchase) {
+            is PendingShopPurchase.Outfit -> "Warna Baju"
+            is PendingShopPurchase.Accessory -> purchase.accessory.category.label
+        }
+        val cost = when (purchase) {
+            is PendingShopPurchase.Outfit -> purchase.outfitColor.costCoins
+            is PendingShopPurchase.Accessory -> purchase.accessory.costCoins
+        }
+        val dialogOutfit = (purchase as? PendingShopPurchase.Outfit)?.outfitColor ?: displayOutfit
+        val dialogAccessory = (purchase as? PendingShopPurchase.Accessory)?.accessory ?: displayAccessory
+
+        AlertDialog(
+            onDismissRequest = { pendingPurchase = null },
+            title = { Text("Beli Item Avatar?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PandaAvatarCanvas(
+                        accessory = dialogAccessory,
+                        avatarStyle = currentStyle,
+                        outfitColor = dialogOutfit,
+                        modifier = Modifier.size(110.dp)
+                    )
+                    Text(itemTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "$itemCategory • Harga $cost Koin",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "Koin: ${progress.coins} → ${(progress.coins - cost).coerceAtLeast(0L)} Koin",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        GameSoundEffects.playUpgrade()
+                        when (purchase) {
+                            is PendingShopPurchase.Outfit -> {
+                                previewOutfit = null
+                                onSelectOutfitColor(purchase.outfitColor)
+                            }
+                            is PendingShopPurchase.Accessory -> {
+                                previewAccessory = null
+                                onSelectAccessory(purchase.accessory)
+                            }
+                        }
+                        pendingPurchase = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BambooGreen),
+                    modifier = Modifier.testTag("confirm_purchase_button")
+                ) {
+                    Text("Beli & Pakai", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingPurchase = null },
+                    modifier = Modifier.testTag("cancel_purchase_button")
+                ) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun CoinBalancePill(
+    coins: Long,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xFFFEF3C7),
+        border = BorderStroke(1.dp, HoneyGold.copy(alpha = 0.55f)),
+        shadowElevation = 2.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MonetizationOn,
+                contentDescription = "Koin Game",
+                tint = HoneyGold,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "$coins Koin",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF78350F)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShopSectionHeader(
+    title: String,
+    unlockedCount: Int,
+    totalCount: Int
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = "$unlockedCount/$totalCount Dimiliki",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun OutfitColorShopCard(
+    outfitColor: OutfitColor,
+    isUnlocked: Boolean,
+    isEquipped: Boolean,
+    isPreviewed: Boolean,
+    playerCoins: Long,
+    onCardPreview: () -> Unit,
+    onActionClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val canAfford = playerCoins >= outfitColor.costCoins
+    val borderColor = when {
+        isEquipped -> BambooGreen
+        isPreviewed -> HoneyGold
+        else -> Color.Transparent
+    }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isEquipped) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        border = if (borderColor != Color.Transparent) BorderStroke(2.dp, borderColor) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = modifier
+            .clickable(onClick = onCardPreview)
+            .testTag("outfit_card_${outfitColor.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(outfitColor.primaryHex), Color(outfitColor.accentHex))
+                            )
+                        )
+                        .border(2.dp, Color.White, CircleShape)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = outfitColor.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isUnlocked) "Dimiliki" else "${outfitColor.costCoins} Koin",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isUnlocked) BambooGreen else HoneyGold
+                    )
+                }
+            }
+
+            when {
+                isEquipped -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = BambooGreen,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Dipakai", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                        }
+                    }
+                }
+                isUnlocked -> {
+                    Button(
+                        onClick = onActionClick,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("buy_outfit_${outfitColor.id}")
+                    ) {
+                        Text("Pakai")
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onActionClick,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (canAfford) HoneyGold else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (canAfford) Color(0xFF4A2C00) else MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("buy_outfit_${outfitColor.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (canAfford) Icons.Rounded.MonetizationOn else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (canAfford) "Beli ${outfitColor.costCoins}" else "${outfitColor.costCoins} Koin",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccessoryShopCard(
+    item: PandaAccessory,
+    currentStyle: AvatarStyle,
+    displayOutfit: OutfitColor,
+    isUnlocked: Boolean,
+    isEquipped: Boolean,
+    isPreviewed: Boolean,
+    playerCoins: Long,
+    onPreviewClick: () -> Unit,
+    onActionClick: () -> Unit
+) {
+    val canAfford = playerCoins >= item.costCoins
+    val borderColor = when {
+        isEquipped -> BambooGreen
+        isPreviewed -> HoneyGold
+        else -> Color.Transparent
+    }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isEquipped) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        border = if (borderColor != Color.Transparent) BorderStroke(2.dp, borderColor) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPreviewClick)
+            .testTag("accessory_card_${item.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                PandaAvatarCanvas(
+                    accessory = item,
+                    avatarStyle = currentStyle,
+                    outfitColor = displayOutfit,
+                    isHappyBounce = false,
+                    modifier = Modifier.size(58.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = item.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            when {
+                isEquipped -> {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = BambooGreen
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Sedang dipakai",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Dipakai",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+                isUnlocked -> {
+                    Button(
+                        onClick = onActionClick,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("buy_accessory_${item.id}")
+                    ) {
+                        Text("Pakai")
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onActionClick,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (canAfford) HoneyGold else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (canAfford) Color(0xFF4A2C00) else MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("buy_accessory_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (canAfford) Icons.Rounded.MonetizationOn else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("${item.costCoins}", fontWeight = FontWeight.Bold)
                     }
                 }
             }

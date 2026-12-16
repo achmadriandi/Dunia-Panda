@@ -107,16 +107,28 @@ class PandaViewModel(
                     _actionMessage.value = "Poko sekarang memakai ${accessory.title}!"
                 }
                 .onFailure { e ->
-                    _actionMessage.value = e.localizedMessage ?: "Belum bisa membuka aksesori ini"
+                    _actionMessage.value = e.localizedMessage ?: "Belum bisa membuka item ini"
                 }
         }
     }
 
-    fun updateAvatarAppearance(avatarStyle: com.example.data.AvatarStyle, outfitColor: com.example.data.OutfitColor) {
+    fun buyOrEquipOutfitColor(outfitColor: com.example.data.OutfitColor) {
         viewModelScope.launch {
-            repository.updateAvatarAppearance(currentUserId, avatarStyle, outfitColor)
+            repository.buyOrEquipOutfitColor(currentUserId, outfitColor)
                 .onSuccess {
-                    _actionMessage.value = "Gaya avatar diperbarui!"
+                    _actionMessage.value = "Baju Poko sekarang warna ${outfitColor.label}!"
+                }
+                .onFailure { e ->
+                    _actionMessage.value = e.localizedMessage ?: "Belum bisa membeli warna baju ini"
+                }
+        }
+    }
+
+    fun updateAvatarStyle(avatarStyle: com.example.data.AvatarStyle) {
+        viewModelScope.launch {
+            repository.updateAvatarStyle(currentUserId, avatarStyle)
+                .onSuccess {
+                    _actionMessage.value = "Gaya avatar diubah ke ${avatarStyle.label}!"
                 }
                 .onFailure { e ->
                     _actionMessage.value = e.localizedMessage ?: "Gagal memperbarui gaya avatar"

@@ -28,7 +28,9 @@ const OUTFIT_COLORS = {
   coral: { main: 0xf43f5e, accent: 0xfda4af },
   gold: { main: 0xf59e0b, accent: 0xfde68a },
   violet: { main: 0x7c3aed, accent: 0xc4b5fd },
-  midnight: { main: 0x1e293b, accent: 0x94a3b8 }
+  sakura: { main: 0xec4899, accent: 0xfbcfe8 },
+  midnight: { main: 0x1e293b, accent: 0x94a3b8 },
+  cyan: { main: 0x06b6d4, accent: 0xa5f3fc }
 };
 const activeOutfit = OUTFIT_COLORS[outfitId] || OUTFIT_COLORS.ocean;
 
@@ -41,8 +43,10 @@ const stageBannerEl = document.getElementById('stage-banner');
 const stageTitleEl = document.getElementById('stage-title');
 const stageSubEl = document.getElementById('stage-sub');
 const respawnBtn = document.getElementById('respawn-btn');
+const soundBtn = document.getElementById('sound-btn');
 const tpObbyBtn = document.getElementById('tp-obby-btn');
 const tpTycoonBtn = document.getElementById('tp-tycoon-btn');
+const tpForestBtn = document.getElementById('tp-forest-btn');
 
 let toastTimeout = null;
 function showToast(title, subtitle = '', titleColor = '#fde047') {
@@ -51,20 +55,135 @@ function showToast(title, subtitle = '', titleColor = '#fde047') {
   stageSubEl.textContent = subtitle;
   stageBannerEl.classList.add('show');
   if (toastTimeout) clearTimeout(toastTimeout);
-  toastTimeout = setTimeout(() => stageBannerEl.classList.remove('show'), 2300);
+  toastTimeout = setTimeout(() => stageBannerEl.classList.remove('show'), 2400);
 }
+
+// ---------------------------------------------------------------------------
+// 0. WEB AUDIO API PROCEDURAL SOUND EFFECTS ENGINE
+// ---------------------------------------------------------------------------
+const SoundFX = (() => {
+  let ctx = null;
+  let muted = false;
+  let lastCashAt = 0;
+  let lastStepAt = 0;
+
+  function ensureCtx() {
+    if (muted) return null;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) ctx = new AC();
+    }
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
+  function unlock() {
+    ensureCtx();
+  }
+
+  function playTone({ type = 'sine', startFreq = 440, endFreq = 440, dur = 0.14, gain = 0.14, delay = 0 }) {
+    const ac = ensureCtx();
+    if (!ac) return;
+    const now = ac.currentTime + delay;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, now);
+    if (endFreq !== startFreq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
+    }
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(gain, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g);
+    g.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  return {
+    unlock,
+    isMuted: () => muted,
+    toggleMute: () => {
+      muted = !muted;
+      if (!muted) {
+        ensureCtx();
+        playTone({ type: 'triangle', startFreq: 660, endFreq: 880, dur: 0.09, gain: 0.12 });
+      }
+      return muted;
+    },
+    jump: () => playTone({ type: 'triangle', startFreq: 270, endFreq: 620, dur: 0.14, gain: 0.14 }),
+    bounce: () => {
+      playTone({ type: 'sine', startFreq: 220, endFreq: 980, dur: 0.26, gain: 0.18 });
+      playTone({ type: 'triangle', startFreq: 440, endFreq: 1200, dur: 0.18, gain: 0.08, delay: 0.04 });
+    },
+    coin: () => {
+      playTone({ type: 'sine', startFreq: 988, endFreq: 988, dur: 0.08, gain: 0.15 });
+      playTone({ type: 'sine', startFreq: 1319, endFreq: 1319, dur: 0.18, gain: 0.15, delay: 0.065 });
+    },
+    checkpoint: () => {
+      playTone({ type: 'triangle', startFreq: 523, endFreq: 523, dur: 0.09, gain: 0.14, delay: 0 });
+      playTone({ type: 'triangle', startFreq: 659, endFreq: 659, dur: 0.09, gain: 0.14, delay: 0.08 });
+      playTone({ type: 'triangle', startFreq: 784, endFreq: 784, dur: 0.22, gain: 0.16, delay: 0.16 });
+    },
+    cash: () => {
+      const t = performance.now();
+      if (t - lastCashAt < 260) return;
+      lastCashAt = t;
+      playTone({ type: 'sine', startFreq: 1175, endFreq: 1568, dur: 0.09, gain: 0.07 });
+    },
+    buy: () => {
+      playTone({ type: 'triangle', startFreq: 440, endFreq: 440, dur: 0.08, gain: 0.14, delay: 0 });
+      playTone({ type: 'triangle', startFreq: 554, endFreq: 554, dur: 0.08, gain: 0.14, delay: 0.07 });
+      playTone({ type: 'triangle', startFreq: 659, endFreq: 659, dur: 0.09, gain: 0.14, delay: 0.14 });
+      playTone({ type: 'triangle', startFreq: 880, endFreq: 880, dur: 0.22, gain: 0.16, delay: 0.21 });
+    },
+    shatter: () => {
+      playTone({ type: 'sawtooth', startFreq: 240, endFreq: 65, dur: 0.26, gain: 0.16 });
+      playTone({ type: 'square', startFreq: 160, endFreq: 55, dur: 0.22, gain: 0.10, delay: 0.05 });
+    },
+    victory: () => {
+      const notes = [523, 659, 784, 1047, 1319];
+      notes.forEach((f, idx) => {
+        playTone({
+          type: 'triangle',
+          startFreq: f,
+          endFreq: f,
+          dur: idx === notes.length - 1 ? 0.34 : 0.11,
+          gain: 0.16,
+          delay: idx * 0.09
+        });
+      });
+    },
+    step: () => {
+      const t = performance.now();
+      if (t - lastStepAt < 290) return;
+      lastStepAt = t;
+      playTone({ type: 'sine', startFreq: 140, endFreq: 95, dur: 0.045, gain: 0.035 });
+    }
+  };
+})();
+
+window.addEventListener('pointerdown', SoundFX.unlock, { once: true, passive: true });
+window.addEventListener('keydown', SoundFX.unlock, { once: true, passive: true });
+soundBtn.addEventListener('click', () => {
+  const isMuted = SoundFX.toggleMute();
+  soundBtn.textContent = isMuted ? '🔇 Bisu' : '🔊 Suara';
+});
 
 // Live Roblox-Style Transparent Leaderboard
 const rivalAdventurers = [
-  { name: 'Kapten Blox', score: 180 },
-  { name: 'Koki Poko', score: 110 },
-  { name: 'Momo Runner', score: 65 }
+  { name: 'Kapten Blox', score: 260 },
+  { name: 'Koki Poko', score: 175 },
+  { name: 'Momo Runner', score: 95 }
 ];
 let currentStageNum = 1;
 let starsCollected = 0;
 
 function updateLeaderboardUI(starsCount, cashAmount) {
-  const playerScore = starsCount * 40 + (currentStageNum - 1) * 50 + Math.floor(cashAmount / 5);
+  const playerScore = starsCount * 40 + (currentStageNum - 1) * 55 + Math.floor(cashAmount / 4);
   const rows = [
     { name: `${playerName} (Kamu)`, score: playerScore, isMe: true },
     ...rivalAdventurers.map((r) => ({ ...r, isMe: false }))
@@ -92,26 +211,26 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap; // Crisp sharp real-time shadows
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x5bb8ff); // Bright sunny Roblox blue sky
-scene.fog = new THREE.Fog(0x9bd7ff, 52, 150); // Subtle distant atmospheric fog
+scene.background = new THREE.Color(0x5bb8ff);
+scene.fog = new THREE.Fog(0x9bd7ff, 78, 220);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 240);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 360);
 
-const hemiLight = new THREE.HemisphereLight(0xeef8ff, 0x334155, 0.72);
-hemiLight.position.set(0, 60, 0);
+const hemiLight = new THREE.HemisphereLight(0xeef8ff, 0x334155, 0.78);
+hemiLight.position.set(0, 80, 0);
 scene.add(hemiLight);
 
 const dirLight = new THREE.DirectionalLight(0xfffdf2, 1.55);
-dirLight.position.set(24, 42, 20);
+dirLight.position.set(28, 48, 24);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.width = 2048;
 dirLight.shadow.mapSize.height = 2048;
 dirLight.shadow.camera.near = 2;
-dirLight.shadow.camera.far = 120;
-const shadowExtent = 30;
+dirLight.shadow.camera.far = 140;
+const shadowExtent = 34;
 dirLight.shadow.camera.left = -shadowExtent;
 dirLight.shadow.camera.right = shadowExtent;
 dirLight.shadow.camera.top = shadowExtent;
@@ -129,12 +248,10 @@ function createStudTexture(baseHex, studHex, gridLineHex = 'rgba(0,0,0,0.16)') {
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 128, 128);
 
-  // Subtle plastic bevel & grid lines
   ctx.strokeStyle = gridLineHex;
   ctx.lineWidth = 4;
   ctx.strokeRect(1, 1, 126, 126);
 
-  // Circular Roblox stud
   ctx.fillStyle = studHex;
   ctx.beginPath();
   ctx.arc(64, 64, 24, 0, Math.PI * 2);
@@ -154,7 +271,6 @@ function createStudTexture(baseHex, studHex, gridLineHex = 'rgba(0,0,0,0.16)') {
   return tex;
 }
 
-// Conveyor Belt animated chevron texture
 function createConveyorTexture() {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -162,13 +278,10 @@ function createConveyorTexture() {
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#1e293b';
   ctx.fillRect(0, 0, 128, 128);
-
-  // Side rails
   ctx.fillStyle = '#475569';
   ctx.fillRect(0, 0, 12, 128);
   ctx.fillRect(116, 0, 12, 128);
 
-  // Yellow directional arrows pointing along -Z/+X scroll
   ctx.strokeStyle = '#facc15';
   ctx.lineWidth = 10;
   ctx.lineCap = 'round';
@@ -195,7 +308,7 @@ function createPriceSignSprite(title, costText, bgColor = '#16a34a') {
   c.height = 140;
   const ctx = c.getContext('2d');
 
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.beginPath();
   ctx.roundRect(8, 8, 344, 124, 24);
   ctx.fill();
@@ -219,6 +332,25 @@ function createPriceSignSprite(title, costText, bgColor = '#16a34a') {
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
   sprite.scale.set(4.0, 1.55, 1);
+  return sprite;
+}
+
+function createFloatingCashSprite(text) {
+  const c = document.createElement('canvas');
+  c.width = 220;
+  c.height = 80;
+  const ctx = c.getContext('2d');
+  ctx.font = '900 44px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 8;
+  ctx.strokeText(text, 110, 56);
+  ctx.fillStyle = '#4ade80';
+  ctx.fillText(text, 110, 56);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 1 }));
+  sprite.scale.set(2.4, 0.9, 1);
   return sprite;
 }
 
@@ -279,16 +411,23 @@ world.addContactMaterial(new CANNON.ContactMaterial(playerPhysMat, groundPhysMat
 world.addContactMaterial(new CANNON.ContactMaterial(playerPhysMat, cratePhysMat, { friction: 0.02, restitution: 0.0 }));
 world.addContactMaterial(new CANNON.ContactMaterial(cratePhysMat, groundPhysMat, { friction: 0.35, restitution: 0.05 }));
 
-const syncedMeshes = [];
 const movingPlatforms = [];
 const movingObstacles = [];
+const spinningObstacles = [];
 const killBricks = [];
 const collectibles = [];
 const checkpoints = [];
 const shatterPieces = [];
+const fxParticles = [];
+const floatingSprites = [];
+const animatedTrees = [];
+const animatedFlowers = [];
+const flyingCritters = [];
+const driftingClouds = [];
+const npcFriends = [];
 let trophyZone = null;
 
-function addStaticBlock({ x, y, z, w, h, d, color, studColor = null, kind = 'solid', emissive = 0x000000, emissiveIntensity = 0, studScale = 0.8 }) {
+function addStaticBlock({ x, y, z, w, h, d, color, studColor = null, kind = 'solid', emissive = 0x000000, emissiveIntensity = 0, studScale = 0.8, bounceVel = 22.5 }) {
   const hexStr = '#' + color.toString(16).padStart(6, '0');
   const studStr = studColor ? '#' + studColor.toString(16).padStart(6, '0') : 'rgba(255,255,255,0.20)';
   const tex = createStudTexture(hexStr, studStr);
@@ -314,53 +453,197 @@ function addStaticBlock({ x, y, z, w, h, d, color, studColor = null, kind = 'sol
     position: new CANNON.Vec3(x, y, z)
   });
   body.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)));
-  body.userData = { kind };
+  body.userData = { kind, bounceVel };
   world.addBody(body);
 
   return { mesh, body, mat };
 }
 
-function addBlockyTree(x, y, z) {
+// Rich Animated Tree Builder (Oak, Pine, Sakura, Bamboo)
+function addStyledTree(x, y, z, style = 'oak', scale = 1.0, hasCollider = true) {
   const group = new THREE.Group();
-  const trunk = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 2.8, 0.9),
-    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
-  );
-  trunk.position.y = 1.4;
-  trunk.castShadow = true;
-  trunk.receiveShadow = true;
-  group.add(trunk);
+  const canopyGroup = new THREE.Group();
 
-  const leafTex = createStudTexture('#22c55e', '#4ade80');
-  leafTex.repeat.set(2, 2);
-  const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, roughness: 0.65 });
-  const c1 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.2, 3.0), leafMat);
-  c1.position.y = 3.6;
-  c1.castShadow = true;
-  c1.receiveShadow = true;
-  const c2 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.5, 2.0), leafMat);
-  c2.position.y = 5.2;
-  c2.castShadow = true;
-  group.add(c1, c2);
+  if (style === 'bamboo') {
+    const stalkMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.55 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.6 });
+    const offsets = [[-0.4, -0.3, 4.4], [0.35, 0.2, 5.2], [-0.05, 0.4, 3.8]];
+    offsets.forEach(([ox, oz, h]) => {
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * scale, 0.19 * scale, h * scale, 7), stalkMat);
+      stalk.position.set(ox * scale, (h * scale) / 2, oz * scale);
+      stalk.castShadow = true;
+      group.add(stalk);
+      const tuft = new THREE.Mesh(new THREE.BoxGeometry(1.1 * scale, 0.55 * scale, 1.1 * scale), leafMat);
+      tuft.position.set(ox * scale, h * scale + 0.15 * scale, oz * scale);
+      tuft.castShadow = true;
+      canopyGroup.add(tuft);
+    });
+  } else if (style === 'pine') {
+    const trunk = new THREE.Mesh(
+      new THREE.BoxGeometry(0.78 * scale, 2.5 * scale, 0.78 * scale),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+    );
+    trunk.position.y = 1.25 * scale;
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    group.add(trunk);
 
+    const pineTex = createStudTexture('#15803d', '#22c55e');
+    pineTex.repeat.set(2, 2);
+    const pineMat = new THREE.MeshStandardMaterial({ map: pineTex, roughness: 0.65 });
+    const tiers = [
+      { s: 3.4, h: 1.5, y: 2.7 },
+      { s: 2.5, h: 1.4, y: 4.0 },
+      { s: 1.5, h: 1.3, y: 5.2 }
+    ];
+    tiers.forEach((t) => {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(t.s * scale, t.h * scale, t.s * scale), pineMat);
+      c.position.y = t.y * scale;
+      c.castShadow = true;
+      c.receiveShadow = true;
+      canopyGroup.add(c);
+    });
+  } else {
+    const isSakura = style === 'sakura';
+    const trunkColor = isSakura ? 0x6b2d1a : 0x78350f;
+    const trunk = new THREE.Mesh(
+      new THREE.BoxGeometry(0.92 * scale, 2.9 * scale, 0.92 * scale),
+      new THREE.MeshStandardMaterial({ color: trunkColor, roughness: 0.82 })
+    );
+    trunk.position.y = 1.45 * scale;
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    group.add(trunk);
+
+    const leafTex = createStudTexture(isSakura ? '#f472b6' : '#22c55e', isSakura ? '#fbcfe8' : '#4ade80');
+    leafTex.repeat.set(2, 2);
+    const leafMat = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      roughness: 0.6,
+      emissive: isSakura ? new THREE.Color(0xf472b6) : new THREE.Color(0x000000),
+      emissiveIntensity: isSakura ? 0.12 : 0
+    });
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(3.2 * scale, 2.2 * scale, 3.2 * scale), leafMat);
+    c1.position.y = 3.7 * scale;
+    c1.castShadow = true;
+    c1.receiveShadow = true;
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(2.1 * scale, 1.45 * scale, 2.1 * scale), leafMat);
+    c2.position.y = 5.3 * scale;
+    c2.castShadow = true;
+    canopyGroup.add(c1, c2);
+  }
+
+  group.add(canopyGroup);
   group.position.set(x, y, z);
   scene.add(group);
+  animatedTrees.push({ canopy: canopyGroup, phase: x * 0.4 + z * 0.3, speed: 1.3 + (Math.abs(x) % 5) * 0.14 });
 
-  const body = new CANNON.Body({ mass: 0, material: groundPhysMat, position: new CANNON.Vec3(x, y + 1.4, z) });
-  body.addShape(new CANNON.Box(new CANNON.Vec3(0.45, 1.4, 0.45)));
-  world.addBody(body);
+  if (hasCollider) {
+    const body = new CANNON.Body({ mass: 0, material: groundPhysMat, position: new CANNON.Vec3(x, y + 1.4 * scale, z) });
+    body.addShape(new CANNON.Box(new CANNON.Vec3(0.45 * scale, 1.4 * scale, 0.45 * scale)));
+    world.addBody(body);
+  }
+}
+
+function addAnimatedFlower(x, y, z, color) {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(
+    new THREE.BoxGeometry(0.10, 0.36, 0.10),
+    new THREE.MeshStandardMaterial({ color: 0x16a34a })
+  );
+  stem.position.y = 0.18;
+  const bloom = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.22, 0.36),
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18 })
+  );
+  bloom.position.y = 0.42;
+  g.add(stem, bloom);
+  g.position.set(x, y, z);
+  scene.add(g);
+  animatedFlowers.push({ group: g, phase: x * 0.7 + z * 0.5 });
+}
+
+function addParkLamp(x, y, z) {
+  const post = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 3.6, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.4 })
+  );
+  post.position.set(x, y + 1.8, z);
+  post.castShadow = true;
+  const lantern = new THREE.Mesh(
+    new THREE.BoxGeometry(0.65, 0.65, 0.65),
+    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.75 })
+  );
+  lantern.position.set(x, y + 3.8, z);
+  scene.add(post, lantern);
+}
+
+function addParkBench(x, y, z, rotY = 0) {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 0.9), wood);
+  seat.position.y = 0.55;
+  seat.castShadow = true;
+  const back = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.2), wood);
+  back.position.set(0, 0.95, -0.35);
+  back.castShadow = true;
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.55, 0.8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+  legL.position.set(-1.0, 0.27, 0);
+  const legR = legL.clone();
+  legR.position.x = 1.0;
+  g.add(seat, back, legL, legR);
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  scene.add(g);
+}
+
+function addCritter(cx, cy, cz, radius, speed, color) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.30), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+  const wingL = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.05, 0.34),
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25 })
+  );
+  wingL.position.x = -0.26;
+  const wingR = wingL.clone();
+  wingR.position.x = 0.26;
+  g.add(body, wingL, wingR);
+  scene.add(g);
+  flyingCritters.push({ group: g, wingL, wingR, cx, cy, cz, radius, speed, phase: Math.random() * Math.PI * 2 });
+}
+
+function spawnParticleBurst(pos, colors, count = 10, speed = 7.5) {
+  for (let i = 0; i < count; i++) {
+    const col = colors[i % colors.length];
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.24, 0.24),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.35 })
+    );
+    m.position.set(pos.x, pos.y + 0.3, pos.z);
+    scene.add(m);
+    const angle = Math.random() * Math.PI * 2;
+    const spd = (0.4 + Math.random() * 0.8) * speed;
+    fxParticles.push({
+      mesh: m,
+      vx: Math.cos(angle) * spd,
+      vy: 3.5 + Math.random() * speed * 0.85,
+      vz: Math.sin(angle) * spd,
+      life: 0.65 + Math.random() * 0.35,
+      maxLife: 0.9
+    });
+  }
 }
 
 function addStarCollectible(x, y, z) {
   const group = new THREE.Group();
   const gem = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.62, 0),
+    new THREE.OctahedronGeometry(0.64, 0),
     new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.65 })
   );
   gem.castShadow = true;
   group.add(gem);
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(0.84, 0.07, 8, 20),
+    new THREE.TorusGeometry(0.86, 0.07, 8, 20),
     new THREE.MeshBasicMaterial({ color: 0xfef08a })
   );
   ring.rotation.x = Math.PI / 2;
@@ -371,12 +654,12 @@ function addStarCollectible(x, y, z) {
 }
 
 function addCheckpointPad(cpNum, x, y, z, color) {
-  addStaticBlock({ x, y, z, w: 4.4, h: 0.55, d: 4.4, color, emissive: color, emissiveIntensity: 0.16 });
+  addStaticBlock({ x, y, z, w: 4.6, h: 0.55, d: 4.6, color, emissive: color, emissiveIntensity: 0.16 });
   const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.09, 0.09, 2.8, 8),
+    new THREE.CylinderGeometry(0.09, 0.09, 2.9, 8),
     new THREE.MeshStandardMaterial({ color: 0x0f172a })
   );
-  pole.position.set(x + 1.7, y + 1.65, z - 1.7);
+  pole.position.set(x + 1.8, y + 1.7, z - 1.8);
   pole.castShadow = true;
   scene.add(pole);
 
@@ -385,8 +668,8 @@ function addCheckpointPad(cpNum, x, y, z, color) {
     emissive: cpNum === 1 ? 0x16a34a : 0x991b1b,
     emissiveIntensity: 0.35
   });
-  const flag = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.72, 0.14), flagMat);
-  flag.position.set(x + 2.3, y + 2.55, z - 1.7);
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.74, 0.14), flagMat);
+  flag.position.set(x + 2.4, y + 2.65, z - 1.8);
   flag.castShadow = true;
   scene.add(flag);
 
@@ -394,194 +677,395 @@ function addCheckpointPad(cpNum, x, y, z, color) {
     num: cpNum,
     pos: new THREE.Vector3(x, y + 2.0, z),
     flagMat,
+    flag,
     activated: cpNum === 1
   });
 }
 
+// Friendly Animated NPC Panda Builder
+function addNpcPanda(x, y, z, outfitHex, badgeHex, name) {
+  const root = new THREE.Group();
+  const darkFur = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+  const jacket = new THREE.MeshStandardMaterial({ color: outfitHex, roughness: 0.5 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffefa, roughness: 0.6 });
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.5), jacket);
+  torso.position.y = 1.25;
+  torso.castShadow = true;
+  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.08), new THREE.MeshStandardMaterial({ color: badgeHex }));
+  badge.position.set(0, 1.32, 0.26);
+
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.85, 0.42), darkFur);
+  legL.position.set(-0.24, 0.42, 0);
+  legL.castShadow = true;
+  const legR = legL.clone();
+  legR.position.x = 0.24;
+
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.92, 0.4), darkFur);
+  armL.position.set(-0.7, 1.28, 0);
+  armL.castShadow = true;
+
+  const waveArmPivot = new THREE.Group();
+  waveArmPivot.position.set(0.7, 1.65, 0);
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.92, 0.4), darkFur);
+  armR.position.y = -0.36;
+  armR.castShadow = true;
+  waveArmPivot.add(armR);
+
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.72, 14), whiteMat);
+  head.position.y = 2.15;
+  head.castShadow = true;
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.58), new THREE.MeshBasicMaterial({ map: createBlockyFaceTexture() }));
+  face.position.set(0, 2.15, 0.41);
+  const earL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.2), darkFur);
+  earL.position.set(-0.32, 2.55, 0);
+  const earR = earL.clone();
+  earR.position.x = 0.32;
+
+  root.add(torso, badge, legL, legR, armL, waveArmPivot, head, face, earL, earR);
+  root.position.set(x, y, z);
+  scene.add(root);
+
+  const tag = createPriceSignSprite(name, 'Halo Teman!', '#38bdf8');
+  tag.scale.set(3.2, 1.2, 1);
+  tag.position.set(x, y + 3.4, z);
+  scene.add(tag);
+
+  npcFriends.push({ root, waveArmPivot, baseY: y, phase: x });
+}
+
 // ---------------------------------------------------------------------------
-// 3. CLASSIC ROBLOX BASEPLATE (160x160 GRID/STUDS) + FLOATING OBBY + TYCOON
+// 3. VAST 260x260 ROBLOX BASEPLATE + PARK + RIVER + 7-STAGE SKY OBBY + TYCOON + FOREST
 // ---------------------------------------------------------------------------
-// Vast Classic Roblox Slate-Gray Studded Baseplate
 addStaticBlock({
   x: 0,
   y: -1.0,
   z: 0,
-  w: 160,
+  w: 260,
   h: 2.0,
-  d: 160,
+  d: 260,
   color: 0x94a3b8,
   studColor: '#cbd5e1',
-  studScale: 0.5
+  studScale: 0.45
 });
 
-// Lush Green Spawn Park Plaza on Baseplate
-addStaticBlock({ x: 0, y: 0.15, z: 6, w: 18, h: 0.3, d: 18, color: 0x4ade80, studColor: '#22c55e' });
-addCheckpointPad(1, 0, 0.45, 8, 0x22c55e);
+// Lush Central Spawn Park Plaza
+addStaticBlock({ x: 0, y: 0.14, z: 8, w: 28, h: 0.28, d: 28, color: 0x4ade80, studColor: '#22c55e' });
+// Stone Park Walkways
+addStaticBlock({ x: 0, y: 0.20, z: 8, w: 3.6, h: 0.22, d: 27, color: 0xe2e8f0, studColor: '#cbd5e1' });
+addStaticBlock({ x: 0, y: 0.20, z: 8, w: 27, h: 0.22, d: 3.6, color: 0xe2e8f0, studColor: '#cbd5e1' });
+addCheckpointPad(1, 0, 0.45, 10, 0x22c55e);
 
-addBlockyTree(-7, 0.3, 12);
-addBlockyTree(7, 0.3, 12);
-addBlockyTree(-12, 0.3, -2);
+// Park Trees, Lamps, Benches, Flowers & Friendly NPCs
+const spawnTrees = [
+  [-11, 0.28, 17, 'oak', 1.15],
+  [11, 0.28, 17, 'sakura', 1.1],
+  [-11, 0.28, -2, 'pine', 1.2],
+  [11, 0.28, -2, 'bamboo', 1.15],
+  [-16, 0.0, 22, 'pine', 1.3],
+  [16, 0.0, 22, 'oak', 1.25],
+  [-18, 0.0, -8, 'sakura', 1.2],
+  [18, 0.0, -8, 'pine', 1.15],
+  [0, 0.0, 28, 'sakura', 1.3],
+  [-8, 0.0, 27, 'bamboo', 1.2],
+  [8, 0.0, 27, 'oak', 1.15]
+];
+spawnTrees.forEach(([x, y, z, style, sc]) => addStyledTree(x, y, z, style, sc, true));
 
-// Signposts pointing toward Obby (-Z) and Tycoon (+X)
-const obbySign = createPriceSignSprite('ZONA OBBY MELAYANG', 'Lurus (-Z) ▲', '#ec4899');
-obbySign.position.set(-4.5, 3.0, 0.5);
+addParkLamp(-3.2, 0.28, 14.5);
+addParkLamp(3.2, 0.28, 14.5);
+addParkLamp(-3.2, 0.28, 2.0);
+addParkLamp(3.2, 0.28, 2.0);
+addParkBench(-6.5, 0.28, 13.0, 0);
+addParkBench(6.5, 0.28, 13.0, 0);
+addParkBench(-6.5, 0.28, 3.5, Math.PI);
+
+const flowerColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0x38bdf8, 0xfb923c];
+for (let i = 0; i < 24; i++) {
+  const angle = (i / 24) * Math.PI * 2;
+  const r = 6.5 + (i % 3) * 3.1;
+  addAnimatedFlower(Math.cos(angle) * r, 0.28, 8 + Math.sin(angle) * r, flowerColors[i % flowerColors.length]);
+}
+
+addNpcPanda(-5.2, 0.28, 10.5, 0xf59e0b, 0xfef08a, 'Kapten Blox');
+addNpcPanda(5.2, 0.28, 10.5, 0xf43f5e, 0xfda4af, 'Koki Poko');
+
+// Butterflies & Birds circling Spawn Park & Forest
+addCritter(-6, 3.2, 11, 5.5, 1.1, 0xf472b6);
+addCritter(6, 3.8, 10, 6.0, -0.9, 0x38bdf8);
+addCritter(0, 4.5, 5, 8.0, 0.75, 0xfacc15);
+addCritter(-34, 4.2, 8, 9.0, 1.0, 0xa855f7);
+addCritter(-32, 5.5, -4, 7.5, -1.2, 0x4ade80);
+addCritter(32, 6.0, 6, 8.5, 0.85, 0xfde047);
+
+// Signposts pointing to the 3 Big Zones!
+const obbySign = createPriceSignSprite('ZONA OBBY 7 TAHAP', 'Lurus (-Z) ▲', '#ec4899');
+obbySign.position.set(-4.5, 3.2, -1.5);
 scene.add(obbySign);
 
 const tycoonSign = createPriceSignSprite('PABRIK TYCOON', 'Ke Kanan (+X) ▶', '#10b981');
-tycoonSign.position.set(9.5, 3.0, 6.0);
+tycoonSign.position.set(12.0, 3.2, 8.0);
 scene.add(tycoonSign);
 
-// ---------------- FLOATING SKY OBBY COURSE (-Z, High in the Air!) ----------------
-// Entry Staircase rising off the Baseplate into the sky
-for (let s = 0; s < 4; s++) {
+const forestSign = createPriceSignSprite('HUTAN & MENARA', 'Ke Kiri (-X) ◀', '#0ea5e9');
+forestSign.position.set(-12.0, 3.2, 8.0);
+scene.add(forestSign);
+
+// Bonus coins in Spawn Park
+addStarCollectible(-7.5, 1.6, 15.0);
+addStarCollectible(7.5, 1.6, 15.0);
+
+// ---------------- 3A. EPIC 7-STAGE FLOATING SKY OBBY (-Z: z = -5 .. -152) ----------------
+// Stage 1: Ascending Neon Rainbow Stairs
+for (let s = 0; s < 5; s++) {
   addStaticBlock({
     x: 0,
-    y: 1.0 + s * 1.4,
-    z: -4 - s * 3.8,
-    w: 4.4,
+    y: 1.0 + s * 1.35,
+    z: -5 - s * 3.8,
+    w: 4.6,
     h: 0.7,
-    d: 3.0,
-    color: [0x22d3ee, 0xa855f7, 0xec4899, 0xfacc15][s],
-    emissive: [0x06b6d4, 0x9333ea, 0xdb2777, 0xeab308][s],
+    d: 3.1,
+    color: [0x22d3ee, 0xa855f7, 0xec4899, 0xfacc15, 0x4ade80][s],
+    emissive: [0x06b6d4, 0x9333ea, 0xdb2777, 0xeab308, 0x16a34a][s],
     emissiveIntensity: 0.25
   });
 }
-addStarCollectible(0, 7.2, -15.4);
+addStarCollectible(0, 8.4, -20.2);
 
-// Checkpoint 2 in Sky
-addCheckpointPad(2, 0, 6.4, -22, 0x06b6d4);
+// Checkpoint 2
+addCheckpointPad(2, 0, 7.5, -26.5, 0x06b6d4);
 
-// Sky Obby Stage 2: Neon Platform with Back-and-Forth Moving Pusher + Kill Bricks!
+// Stage 2: Neon Bridge with Kill Bricks + Sweeping Obstacle
 addStaticBlock({
-  x: 0,
-  y: 6.4,
-  z: -33,
-  w: 6.2,
-  h: 0.8,
-  d: 14.0,
-  color: 0x3b82f6,
-  emissive: 0x2563eb,
-  emissiveIntensity: 0.22
+  x: 0, y: 7.5, z: -38.5, w: 6.4, h: 0.8, d: 15.5,
+  color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 0.22
 });
-
-// Two glowing Red Kill Bricks across the neon bridge (touch = shatter + respawn!)
 const kb1 = addStaticBlock({
-  x: 0, y: 7.05, z: -29.5, w: 6.0, h: 0.55, d: 1.3,
+  x: 0, y: 8.15, z: -34.0, w: 6.2, h: 0.55, d: 1.3,
   color: 0xff1f1f, studColor: '#ff7070', kind: 'kill', emissive: 0xff0000, emissiveIntensity: 0.75
 });
 killBricks.push(kb1.mat);
 
 const kb2 = addStaticBlock({
-  x: 0, y: 7.05, z: -36.5, w: 6.0, h: 0.55, d: 1.3,
+  x: 0, y: 8.15, z: -43.0, w: 6.2, h: 0.55, d: 1.3,
   color: 0xff1f1f, studColor: '#ff7070', kind: 'kill', emissive: 0xff0000, emissiveIntensity: 0.75
 });
 killBricks.push(kb2.mat);
 
-// Back-and-Forth Moving Obstacle Block sweeping across the neon walkway
-const sweeper = addStaticBlock({
-  x: 0, y: 7.9, z: -33.0, w: 2.2, h: 2.0, d: 1.8,
+const sweeper1 = addStaticBlock({
+  x: 0, y: 9.0, z: -38.5, w: 2.4, h: 2.0, d: 1.8,
   color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.35
 });
 movingObstacles.push({
-  mesh: sweeper.mesh,
-  body: sweeper.body,
-  basePos: new THREE.Vector3(0, 7.9, -33.0),
+  mesh: sweeper1.mesh,
+  body: sweeper1.body,
+  basePos: new THREE.Vector3(0, 9.0, -38.5),
   axis: 'x',
-  amp: 2.3,
+  amp: 2.4,
   speed: 2.3
 });
-addStarCollectible(0, 8.2, -33.0);
+addStarCollectible(0, 9.4, -38.5);
 
-// Sky Obby Stage 3: Moving Floating Neon Platforms
-for (let m = 0; m < 2; m++) {
-  const pz = -43.5 - m * 6.5;
+// Stage 3: Moving Floating Neon Platforms (Alternating X & Z!)
+for (let m = 0; m < 3; m++) {
+  const pz = -50.0 - m * 6.5;
   const plat = addStaticBlock({
     x: 0,
-    y: 7.2 + m * 1.2,
+    y: 8.4 + m * 1.1,
     z: pz,
-    w: 3.8,
+    w: 4.0,
     h: 0.75,
-    d: 3.8,
-    color: m === 0 ? 0xa3e635 : 0xf472b6,
-    emissive: m === 0 ? 0x65a30d : 0xdb2777,
+    d: 4.0,
+    color: [0xa3e635, 0xf472b6, 0x38bdf8][m],
+    emissive: [0x65a30d, 0xdb2777, 0x0284c7][m],
     emissiveIntensity: 0.28
   });
   movingPlatforms.push({
     mesh: plat.mesh,
     body: plat.body,
-    basePos: new THREE.Vector3(0, 7.2 + m * 1.2, pz),
-    axis: 'x',
-    amp: 3.4,
-    speed: 1.65 + m * 0.4,
-    dirSign: m === 0 ? 1 : -1
+    basePos: new THREE.Vector3(0, 8.4 + m * 1.1, pz),
+    axis: m === 1 ? 'z' : 'x',
+    amp: m === 1 ? 1.8 : 3.5,
+    speed: 1.55 + m * 0.3,
+    dirSign: m % 2 === 0 ? 1 : -1
   });
 }
-addStarCollectible(0, 10.2, -50.0);
+addStarCollectible(0, 12.2, -63.0);
 
-// Checkpoint 3 High in Sky
-addCheckpointPad(3, 0, 9.2, -56.5, 0xa855f7);
+// Checkpoint 3
+addCheckpointPad(3, 0, 10.8, -69.5, 0xa855f7);
 
-// Sky Obby Stage 4: Bouncy Cyan Trampoline -> Summit Victory Island
+// Stage 4: Giant Spinning Windmill Arena!
 addStaticBlock({
-  x: 0, y: 9.2, z: -63.0, w: 4.5, h: 0.7, d: 4.5,
-  color: 0x06b6d4, kind: 'bounce', emissive: 0x0891b2, emissiveIntensity: 0.45
+  x: 0, y: 10.8, z: -81.0, w: 10.0, h: 0.9, d: 14.0,
+  color: 0x8b5cf6, studColor: '#c4b5fd', emissive: 0x7c3aed, emissiveIntensity: 0.18
 });
-addStarCollectible(0, 14.5, -67.5);
+const spinnerHub = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.8, 0.8, 2.4, 12),
+  new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5 })
+);
+spinnerHub.position.set(0, 12.2, -81.0);
+scene.add(spinnerHub);
 
-// Floating Summit Island + Golden Trophy
+const blade = addStaticBlock({
+  x: 0, y: 12.0, z: -81.0, w: 9.2, h: 0.85, d: 1.0,
+  color: 0xef4444, kind: 'kill', emissive: 0xdc2626, emissiveIntensity: 0.65
+});
+killBricks.push(blade.mat);
+spinningObstacles.push({ mesh: blade.mesh, body: blade.body, speed: 1.45 });
+addStarCollectible(-3.5, 12.4, -81.0);
+addStarCollectible(3.5, 12.4, -81.0);
+
+// Checkpoint 4
+addCheckpointPad(4, 0, 11.2, -92.5, 0xf59e0b);
+
+// Stage 5: Sky Tree Island & Double Super-Bounce Trampolines!
 addStaticBlock({
-  x: 0, y: 14.6, z: -72.0, w: 8.5, h: 1.2, d: 8.5,
+  x: 0, y: 11.2, z: -99.5, w: 4.8, h: 0.75, d: 4.8,
+  color: 0x06b6d4, kind: 'bounce', emissive: 0x0891b2, emissiveIntensity: 0.5, bounceVel: 23.0
+});
+addStarCollectible(0, 16.2, -104.0);
+
+// Mid-Sky Oasis Island with Sakura Tree!
+addStaticBlock({
+  x: 0, y: 16.5, z: -109.5, w: 9.5, h: 1.1, d: 9.5,
+  color: 0x4ade80, studColor: '#22c55e'
+});
+addStyledTree(-3.4, 17.05, -109.5, 'sakura', 0.9, false);
+addStyledTree(3.4, 17.05, -112.0, 'oak', 0.85, false);
+addCheckpointPad(5, 0, 17.3, -109.5, 0xec4899);
+
+// Second Super Trampoline
+addStaticBlock({
+  x: 0, y: 17.3, z: -117.5, w: 4.6, h: 0.75, d: 4.6,
+  color: 0x06b6d4, kind: 'bounce', emissive: 0x0891b2, emissiveIntensity: 0.5, bounceVel: 23.5
+});
+addStarCollectible(0, 22.5, -122.0);
+
+// Stage 6: Elevated Zigzag Neon Bridge + Dual Pushers + Checkpoint 6
+addStaticBlock({ x: -2.2, y: 22.6, z: -127.0, w: 4.2, h: 0.8, d: 5.5, color: 0xec4899, emissive: 0xdb2777, emissiveIntensity: 0.25 });
+addStaticBlock({ x: 2.2, y: 23.4, z: -132.5, w: 4.2, h: 0.8, d: 5.5, color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.25 });
+const sweeper2 = addStaticBlock({
+  x: 2.2, y: 24.8, z: -132.5, w: 1.9, h: 1.8, d: 1.6,
+  color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.35
+});
+movingObstacles.push({
+  mesh: sweeper2.mesh,
+  body: sweeper2.body,
+  basePos: new THREE.Vector3(2.2, 24.8, -132.5),
+  axis: 'x',
+  amp: 2.0,
+  speed: 2.7
+});
+addStarCollectible(2.2, 25.0, -132.5);
+
+addCheckpointPad(6, 0, 24.2, -139.0, 0x22c55e);
+
+// Stage 7: Grand Golden Summit Castle + Trophy!
+addStaticBlock({
+  x: 0, y: 24.6, z: -149.0, w: 12.0, h: 1.4, d: 11.0,
   color: 0xfef08a, studColor: '#facc15', emissive: 0xf59e0b, emissiveIntensity: 0.16
 });
-addCheckpointPad(4, 0, 15.5, -69.5, 0xf59e0b);
+addStyledTree(-4.6, 25.3, -152.5, 'sakura', 0.95, false);
+addStyledTree(4.6, 25.3, -152.5, 'sakura', 0.95, false);
+// Golden castle pillars
+addStaticBlock({ x: -4.4, y: 27.2, z: -145.5, w: 1.1, h: 3.8, d: 1.1, color: 0xf59e0b });
+addStaticBlock({ x: 4.4, y: 27.2, z: -145.5, w: 1.1, h: 3.8, d: 1.1, color: 0xf59e0b });
+addCheckpointPad(7, 0, 25.5, -146.5, 0xf59e0b);
 
 const trophyGroup = new THREE.Group();
 const trophyBase = new THREE.Mesh(
-  new THREE.BoxGeometry(1.6, 0.55, 1.6),
+  new THREE.BoxGeometry(1.9, 0.65, 1.9),
   new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.5, roughness: 0.3 })
 );
 const trophyCup = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.85, 0.42, 1.5, 12),
-  new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.5, metalness: 0.8, roughness: 0.2 })
+  new THREE.CylinderGeometry(1.05, 0.48, 1.8, 12),
+  new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.55, metalness: 0.8, roughness: 0.2 })
 );
-trophyCup.position.y = 1.0;
+trophyCup.position.y = 1.15;
 trophyGroup.add(trophyBase, trophyCup);
-trophyGroup.position.set(0, 15.7, -73.8);
+trophyGroup.position.set(0, 25.8, -151.2);
 scene.add(trophyGroup);
-trophyZone = { pos: new THREE.Vector3(0, 16.2, -73.8), reached: false };
+trophyZone = { pos: new THREE.Vector3(0, 26.4, -151.2), reached: false };
 
-// Floating Low-Poly Clouds around the Sky Obby
-for (let i = 0; i < 10; i++) {
-  const cloud = new THREE.Mesh(
-    new THREE.BoxGeometry(6 + (i % 3) * 3, 1.4, 4),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 })
-  );
-  cloud.position.set(-34 + (i % 5) * 18, 22 + (i % 3) * 4, -10 - i * 8);
-  scene.add(cloud);
+// Floating Low-Poly Clouds across the huge sky!
+for (let i = 0; i < 18; i++) {
+  const cGroup = new THREE.Group();
+  const cMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+  const mainC = new THREE.Mesh(new THREE.BoxGeometry(7 + (i % 3) * 3.5, 1.5, 4.5), cMat);
+  const puffC = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.2, 3.2), cMat);
+  puffC.position.set(1.2, 0.9, 0.3);
+  cGroup.add(mainC, puffC);
+  const bx = -58 + (i % 6) * 24;
+  const by = 24 + (i % 4) * 5;
+  const bz = 18 - i * 11;
+  cGroup.position.set(bx, by, bz);
+  scene.add(cGroup);
+  driftingClouds.push({ mesh: cGroup, baseX: bx, speed: 0.8 + (i % 3) * 0.35, phase: i * 1.3 });
 }
 
-// ---------------------------------------------------------------------------
-// 4. TYCOON FACTORY ZONE (+X SIDE OF BASEPLATE: x = 22..46, z = -4..16)
-// ---------------------------------------------------------------------------
-const TYCOON_ORIGIN_X = 32;
+// ---------------- 3B. NEW FOREST & WATCHTOWER EXPLORATION ZONE (-X SIDE) ----------------
+const FOREST_X = -34;
+addStaticBlock({ x: FOREST_X, y: 0.14, z: 6, w: 28, h: 0.28, d: 34, color: 0x22c55e, studColor: '#4ade80' });
+// Sparkling Blue Pond & Wooden Footbridge
+addStaticBlock({ x: FOREST_X + 6, y: 0.19, z: 10, w: 9.5, h: 0.18, d: 11.0, color: 0x0ea5e9, studColor: '#38bdf8', emissive: 0x0284c7, emissiveIntensity: 0.2 });
+addStaticBlock({ x: FOREST_X + 6, y: 0.45, z: 10, w: 10.5, h: 0.26, d: 2.8, color: 0xb45309, studColor: '#d97706' });
+addStarCollectible(FOREST_X + 6, 1.8, 10);
+
+// Forest Trees (Dense varied grove!)
+const forestTreeCoords = [
+  [-44, 0.28, 18, 'pine', 1.35],
+  [-45, 0.28, 10, 'oak', 1.25],
+  [-43, 0.28, 2, 'sakura', 1.2],
+  [-44, 0.28, -6, 'pine', 1.4],
+  [-36, 0.28, -7, 'bamboo', 1.3],
+  [-26, 0.28, -7, 'sakura', 1.15],
+  [-24, 0.28, 19, 'pine', 1.2],
+  [-35, 0.28, 20, 'oak', 1.2],
+  [-40, 0.28, 14, 'bamboo', 1.1],
+  [-30, 0.28, 16, 'sakura', 1.05],
+  [-52, 0.0, 6, 'pine', 1.45],
+  [-50, 0.0, -14, 'oak', 1.3]
+];
+forestTreeCoords.forEach(([x, y, z, st, sc]) => addStyledTree(x, y, z, st, sc, true));
+for (let f = 0; f < 14; f++) {
+  addAnimatedFlower(FOREST_X - 9 + (f % 5) * 4.2, 0.28, -4 + Math.floor(f / 5) * 6, flowerColors[f % flowerColors.length]);
+}
+
+// 3-Tier Wooden Forest Watchtower + Giant Forest Trampoline!
+addStaticBlock({ x: FOREST_X - 3, y: 1.5, z: -1, w: 6.5, h: 2.6, d: 6.5, color: 0x92400e, studColor: '#b45309' });
+addStaticBlock({ x: FOREST_X + 2.0, y: 0.9, z: -1, w: 3.4, h: 1.4, d: 2.8, color: 0xb45309 });
+addStaticBlock({ x: FOREST_X - 3, y: 4.0, z: -1, w: 5.0, h: 2.4, d: 5.0, color: 0xb45309, studColor: '#d97706' });
+addStarCollectible(FOREST_X - 3, 6.4, -1);
+
+// Forest Super Trampoline -> Sky Leaf Platform!
+addStaticBlock({
+  x: FOREST_X - 4, y: 0.45, z: 12, w: 4.2, h: 0.55, d: 4.2,
+  color: 0x06b6d4, kind: 'bounce', emissive: 0x0891b2, emissiveIntensity: 0.48, bounceVel: 21.0
+});
+addStaticBlock({ x: FOREST_X - 4, y: 8.6, z: 12, w: 7.0, h: 0.9, d: 7.0, color: 0x4ade80, studColor: '#22c55e' });
+addStyledTree(FOREST_X - 6.2, 9.05, 13.8, 'sakura', 0.85, false);
+addStarCollectible(FOREST_X - 3.5, 10.4, 12.0);
+addStarCollectible(FOREST_X - 5.2, 10.4, 10.2);
+
+// ---------------- 3C. EXPANDED ANIMATED TYCOON FACTORY (+X SIDE) ----------------
+const TYCOON_ORIGIN_X = 33;
 const TYCOON_ORIGIN_Z = 6;
 
-// Tycoon Plot Floor Pad
 addStaticBlock({
   x: TYCOON_ORIGIN_X, y: 0.12, z: TYCOON_ORIGIN_Z,
-  w: 22, h: 0.26, d: 20, color: 0xe2e8f0, studColor: '#cbd5e1'
+  w: 24, h: 0.26, d: 22, color: 0xe2e8f0, studColor: '#cbd5e1'
 });
 
-// Conveyor Belt running along -X -> +X from x=24 to x=39 at z=6
-const CONVEYOR_MIN_X = 24;
-const CONVEYOR_MAX_X = 38.5;
+const CONVEYOR_MIN_X = 24.5;
+const CONVEYOR_MAX_X = 39.5;
 const CONVEYOR_Z = 6;
 const conveyorTex = createConveyorTexture();
 const conveyorMesh = new THREE.Mesh(
-  new THREE.BoxGeometry(15.5, 0.36, 2.8),
+  new THREE.BoxGeometry(16.0, 0.36, 2.8),
   new THREE.MeshStandardMaterial({ map: conveyorTex, roughness: 0.5 })
 );
-conveyorMesh.position.set(31.25, 0.44, CONVEYOR_Z);
+conveyorMesh.position.set(32.0, 0.44, CONVEYOR_Z);
 conveyorMesh.receiveShadow = true;
 conveyorMesh.castShadow = true;
 scene.add(conveyorMesh);
@@ -589,32 +1073,44 @@ scene.add(conveyorMesh);
 const conveyorBody = new CANNON.Body({
   mass: 0,
   material: groundPhysMat,
-  position: new CANNON.Vec3(31.25, 0.44, CONVEYOR_Z)
+  position: new CANNON.Vec3(32.0, 0.44, CONVEYOR_Z)
 });
-conveyorBody.addShape(new CANNON.Box(new CANNON.Vec3(7.75, 0.18, 1.4)));
+conveyorBody.addShape(new CANNON.Box(new CANNON.Vec3(8.0, 0.18, 1.4)));
 conveyorBody.userData = { kind: 'conveyor' };
 world.addBody(conveyorBody);
 
-// Collector Machine at end of Conveyor (x = 40.0, z = 6)
+// Collector Machine + Rotating Radar Dish!
 addStaticBlock({
-  x: 40.2, y: 1.4, z: CONVEYOR_Z, w: 2.6, h: 2.6, d: 3.4,
+  x: 41.2, y: 1.4, z: CONVEYOR_Z, w: 2.6, h: 2.6, d: 3.4,
   color: 0x16a34a, emissive: 0x22c55e, emissiveIntensity: 0.28
 });
 const collectorPortal = new THREE.Mesh(
   new THREE.BoxGeometry(0.4, 1.8, 2.5),
   new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x22c55e, emissiveIntensity: 0.9 })
 );
-collectorPortal.position.set(38.9, 1.3, CONVEYOR_Z);
+collectorPortal.position.set(39.9, 1.3, CONVEYOR_Z);
 scene.add(collectorPortal);
+
+const collectorRadar = new THREE.Mesh(
+  new THREE.BoxGeometry(1.8, 0.25, 0.4),
+  new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.45 })
+);
+collectorRadar.position.set(41.2, 3.0, CONVEYOR_Z);
+scene.add(collectorRadar);
+
 const collectorSign = createPriceSignSprite('KOLEKTOR CASH', 'Jual Otomatis!', '#22c55e');
-collectorSign.position.set(40.2, 4.0, CONVEYOR_Z);
+collectorSign.position.set(41.2, 4.3, CONVEYOR_Z);
 scene.add(collectorSign);
 
-// Tycoon State
+// Tycoon Perimeter Trees
+addStyledTree(47, 0.0, -3, 'pine', 1.2, true);
+addStyledTree(47, 0.0, 15, 'oak', 1.2, true);
+addStyledTree(22, 0.0, -6, 'bamboo', 1.15, true);
+
 let cash = 25;
 let tycoonMultiplier = 1;
-const droppedBlocks = []; // { mesh, body, value, upgraded }
-const activeDroppers = []; // { x, z, color, value, timer, interval }
+const droppedBlocks = [];
+const activeDroppers = [];
 
 function updateCashUI() {
   cashText.textContent = `$${cash}`;
@@ -622,7 +1118,7 @@ function updateCashUI() {
 }
 updateCashUI();
 
-function createDropperMachine(x, z, color, value, interval = 1.65) {
+function createDropperMachine(x, z, color, value, interval = 1.6) {
   const group = new THREE.Group();
   const leg = new THREE.Mesh(
     new THREE.BoxGeometry(0.9, 3.2, 0.9),
@@ -638,23 +1134,21 @@ function createDropperMachine(x, z, color, value, interval = 1.65) {
   arm.position.set(0, 3.1, -0.7);
   arm.castShadow = true;
 
-  const spout = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.42, 0.34, 0.6, 10),
+  const piston = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.34, 0.68, 10),
     new THREE.MeshStandardMaterial({ color: 0x0f172a })
   );
-  spout.position.set(0, 2.5, 0);
-  group.add(leg, arm, spout);
+  piston.position.set(0, 2.45, 0);
+  group.add(leg, arm, piston);
   group.position.set(x, 0.25, z);
   scene.add(group);
 
-  activeDroppers.push({ x, z, color, value, timer: 0.5, interval });
+  activeDroppers.push({ x, z, color, value, timer: 0.5, interval, piston, pulse: 0 });
 }
 
-// Starter Dropper #1 active right away!
-createDropperMachine(25.2, CONVEYOR_Z, 0x3b82f6, 10, 1.55);
+createDropperMachine(25.6, CONVEYOR_Z, 0x3b82f6, 10, 1.55);
 
 function spawnDroppedBlock(x, z, color, value) {
-  // Cap max live cubes for smooth 60fps performance
   if (droppedBlocks.length > 26) {
     const oldest = droppedBlocks.shift();
     scene.remove(oldest.mesh);
@@ -678,15 +1172,13 @@ function spawnDroppedBlock(x, z, color, value) {
   droppedBlocks.push({ mesh, body, value, upgraded: false });
 }
 
-// Laser Upgrader Gate Flag
 let hasUpgraderGate = false;
-const UPGRADER_X = 33.5;
+const UPGRADER_X = 34.0;
 
-// Green Floor Pressure Plates (Tombol Injak Hijau + Label Harga!)
 const tycoonPads = [];
 function addPressurePlate({ id, title, cost, x, z, onBuy }) {
   const plateMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(2.5, 0.22, 2.5),
+    new THREE.BoxGeometry(2.6, 0.24, 2.6),
     new THREE.MeshStandardMaterial({
       color: 0x22c55e,
       emissive: 0x16a34a,
@@ -699,7 +1191,7 @@ function addPressurePlate({ id, title, cost, x, z, onBuy }) {
   scene.add(plateMesh);
 
   const sign = createPriceSignSprite(title, `$${cost}`, '#22c55e');
-  sign.position.set(x, 2.05, z);
+  sign.position.set(x, 2.1, z);
   scene.add(sign);
 
   tycoonPads.push({ id, title, cost, x, z, plateMesh, sign, bought: false, lastWarn: 0, onBuy });
@@ -710,11 +1202,11 @@ addPressurePlate({
   title: 'Dinding Pabrik',
   cost: 30,
   x: 25.0,
-  z: 11.5,
+  z: 12.2,
   onBuy: () => {
-    addStaticBlock({ x: 32, y: 2.2, z: -3.5, w: 22, h: 4.0, d: 0.9, color: 0x64748b, studColor: '#94a3b8' });
-    addStaticBlock({ x: 42.5, y: 2.2, z: 6.0, w: 0.9, h: 4.0, d: 20, color: 0x64748b, studColor: '#94a3b8' });
-    addStaticBlock({ x: 32, y: 2.2, z: 15.5, w: 22, h: 4.0, d: 0.9, color: 0x64748b, studColor: '#94a3b8' });
+    addStaticBlock({ x: 33, y: 2.2, z: -4.5, w: 24, h: 4.0, d: 0.9, color: 0x64748b, studColor: '#94a3b8' });
+    addStaticBlock({ x: 44.5, y: 2.2, z: 6.0, w: 0.9, h: 4.0, d: 22, color: 0x64748b, studColor: '#94a3b8' });
+    addStaticBlock({ x: 33, y: 2.2, z: 16.5, w: 24, h: 4.0, d: 0.9, color: 0x64748b, studColor: '#94a3b8' });
     showToast('UPGRADE DIBELI!', 'Dinding Pabrik Roblox Terbangun!', '#4ade80');
   }
 });
@@ -723,10 +1215,10 @@ addPressurePlate({
   id: 'dropper2',
   title: 'Dropper Stroberi',
   cost: 60,
-  x: 29.0,
-  z: 11.5,
+  x: 29.5,
+  z: 12.2,
   onBuy: () => {
-    createDropperMachine(28.8, CONVEYOR_Z, 0xf43f5e, 18, 1.45);
+    createDropperMachine(29.2, CONVEYOR_Z, 0xf43f5e, 18, 1.45);
     showToast('MESIN BARU!', 'Dropper Stroberi (+$18/balok)', '#f472b6');
   }
 });
@@ -735,8 +1227,8 @@ addPressurePlate({
   id: 'upgrader',
   title: 'Laser Pengganda x2',
   cost: 110,
-  x: 33.0,
-  z: 11.5,
+  x: 34.0,
+  z: 12.2,
   onBuy: () => {
     hasUpgraderGate = true;
     tycoonMultiplier = 2;
@@ -757,26 +1249,45 @@ addPressurePlate({
   id: 'dropper3',
   title: 'Dropper Berlian',
   cost: 180,
-  x: 37.0,
-  z: 11.5,
+  x: 38.5,
+  z: 12.2,
   onBuy: () => {
-    createDropperMachine(31.8, CONVEYOR_Z, 0x06b6d4, 35, 1.35);
+    createDropperMachine(32.2, CONVEYOR_Z, 0x06b6d4, 35, 1.32);
     showToast('DROPPER BERLIAN!', '+$35 per balok ke Kolektor!', '#38bdf8');
+  }
+});
+
+addPressurePlate({
+  id: 'garden_cafe',
+  title: 'Taman Sakura Pabrik',
+  cost: 240,
+  x: 27.5,
+  z: 0.0,
+  onBuy: () => {
+    addStyledTree(25.2, 0.25, -1.8, 'sakura', 0.95, true);
+    addStyledTree(38.8, 0.25, -1.8, 'bamboo', 0.95, true);
+    addParkBench(32.0, 0.25, -2.0, 0);
+    addStarCollectible(32.0, 2.0, -2.0);
+    showToast('TAMAN SAKURA!', 'Pabrik jadi sejuk & berhadiah Koin!', '#f472b6');
   }
 });
 
 addPressurePlate({
   id: 'statue',
   title: 'Menara Raja Blox',
-  cost: 280,
-  x: 37.0,
-  z: 1.0,
+  cost: 320,
+  x: 37.5,
+  z: 0.0,
   onBuy: () => {
-    addStaticBlock({ x: 32, y: 1.0, z: 0.5, w: 3.2, h: 1.6, d: 3.2, color: 0xf59e0b, studColor: '#fde047' });
-    addStarCollectible(32, 3.0, 0.5);
+    addStaticBlock({ x: 33, y: 1.1, z: 0.0, w: 3.4, h: 1.8, d: 3.4, color: 0xf59e0b, studColor: '#fde047' });
+    addStarCollectible(33, 3.4, 0.0);
+    SoundFX.victory();
     showToast('STAGE CLEARED!', 'Menara Raja Blox Selesai — Ambil Koin!', '#fde047');
   }
 });
+
+// Sync HUD total coin count cleanly after placing all collectibles
+starsText.textContent = `🪙 0/${collectibles.length}`;
 
 // ---------------------------------------------------------------------------
 // 5. ARTICULATED ROBLOX BLOCKY CHARACTER + SHATTER ON KILL BRICK
@@ -896,6 +1407,24 @@ function createBlockyAvatar() {
   } else if (accessoryId === 'astronaut') {
     const dome = new THREE.Mesh(new THREE.SphereGeometry(0.58, 16, 12), new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.35, roughness: 0.1 }));
     headGroup.add(dome);
+  } else if (accessoryId === 'panda_beanie') {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.34, 0.80), new THREE.MeshStandardMaterial({ color: 0x22c55e }));
+    cap.position.y = 0.48;
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.16), new THREE.MeshStandardMaterial({ color: 0x86efac }));
+    leaf.position.y = 0.72;
+    headGroup.add(cap, leaf);
+  } else if (accessoryId === 'bell_collar') {
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.14, 0.64), new THREE.MeshStandardMaterial({ color: 0xf43f5e }));
+    collar.position.set(0, -0.44, 0);
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5, roughness: 0.2 }));
+    bell.position.set(0, -0.50, -0.34);
+    headGroup.add(collar, bell);
+  } else if (accessoryId === 'rainbow_bow') {
+    const bowL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.20, 0.16), new THREE.MeshStandardMaterial({ color: 0xf43f5e }));
+    bowL.position.set(0.28, 0.52, -0.10);
+    const bowR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.20, 0.16), new THREE.MeshStandardMaterial({ color: 0x3b82f6 }));
+    bowR.position.set(0.52, 0.52, -0.10);
+    headGroup.add(bowL, bowR);
   }
 
   root.add(headGroup);
@@ -911,7 +1440,7 @@ const playerBody = new CANNON.Body({
   material: playerPhysMat,
   fixedRotation: true,
   linearDamping: 0.04,
-  position: new CANNON.Vec3(0, 2.4, 8)
+  position: new CANNON.Vec3(0, 2.4, 10)
 });
 playerBody.addShape(new CANNON.Sphere(0.46), new CANNON.Vec3(0, -0.82, 0));
 playerBody.addShape(new CANNON.Box(new CANNON.Vec3(0.45, 0.75, 0.38)), new CANNON.Vec3(0, 0.25, 0));
@@ -931,7 +1460,8 @@ function triggerShatterDeath() {
   respawnAtTime = performance.now() + 1150;
   avatar.root.visible = false;
   playerBody.velocity.set(0, 0, 0);
-  showToast('OUCH!', 'Kena Kill Brick — Respawn...', '#f87171');
+  SoundFX.shatter();
+  showToast('OUCH!', 'Kena Rintangan — Respawn...', '#f87171');
 
   const pieceColors = [0xfffefa, activeOutfit.main, 0x1e293b, activeOutfit.accent];
   for (let i = 0; i < 10; i++) {
@@ -970,6 +1500,7 @@ function respawnAtCheckpoint(title = 'RESET CHARACTER', sub = 'Kembali ke Checkp
 
 const contactNormal = new CANNON.Vec3();
 const upAxis = new CANNON.Vec3(0, 1, 0);
+let lastBounceSoundAt = 0;
 playerBody.addEventListener('collide', (event) => {
   if (isShattered) return;
   const { contact, body } = event;
@@ -983,27 +1514,50 @@ playerBody.addEventListener('collide', (event) => {
   }
   const kind = body?.userData?.kind;
   if (kind === 'bounce') {
-    playerBody.velocity.y = 22.0;
+    const bVel = body?.userData?.bounceVel || 22.5;
+    playerBody.velocity.y = bVel;
+    const t = performance.now();
+    if (t - lastBounceSoundAt > 250) {
+      lastBounceSoundAt = t;
+      SoundFX.bounce();
+      spawnParticleBurst(avatar.root.position, [0x22d3ee, 0x38bdf8, 0xffffff], 8, 6.5);
+    }
     showToast('BOING!', 'Lompatan Super Trampolin!', '#38bdf8');
   } else if (kind === 'kill') {
     triggerShatterDeath();
   }
 });
 
-respawnBtn.addEventListener('click', () => respawnAtCheckpoint());
+respawnBtn.addEventListener('click', () => {
+  SoundFX.unlock();
+  respawnAtCheckpoint();
+});
 tpObbyBtn.addEventListener('click', () => {
+  SoundFX.unlock();
+  SoundFX.checkpoint();
   isShattered = false;
   avatar.root.visible = true;
-  playerBody.position.set(0, 2.2, 2.5);
+  playerBody.position.set(0, 2.2, 2.0);
   playerBody.velocity.set(0, 0, 0);
-  showToast('ZONA OBBY', 'Lompati rintangan melayang!', '#f472b6');
+  showToast('ZONA OBBY 7 TAHAP', 'Lompati rintangan hingga Kastil Puncak!', '#f472b6');
 });
 tpTycoonBtn.addEventListener('click', () => {
+  SoundFX.unlock();
+  SoundFX.checkpoint();
   isShattered = false;
   avatar.root.visible = true;
-  playerBody.position.set(25.0, 2.2, 14.0);
+  playerBody.position.set(25.0, 2.2, 15.0);
   playerBody.velocity.set(0, 0, 0);
-  showToast('ZONA TYCOON', 'Injak tombol hijau untuk upgrade!', '#4ade80');
+  showToast('ZONA TYCOON', 'Injak tombol hijau untuk bangun pabrik!', '#4ade80');
+});
+tpForestBtn.addEventListener('click', () => {
+  SoundFX.unlock();
+  SoundFX.checkpoint();
+  isShattered = false;
+  avatar.root.visible = true;
+  playerBody.position.set(FOREST_X + 6, 2.2, 17.0);
+  playerBody.velocity.set(0, 0, 0);
+  showToast('HUTAN & MENARA', 'Jelajahi pohon sakura, danau & trampolin!', '#38bdf8');
 });
 
 // ---------------------------------------------------------------------------
@@ -1037,8 +1591,8 @@ window.addEventListener('contextmenu', (e) => e.preventDefault());
 
 let camYaw = 0;
 let camPitch = 0.42;
-let camDist = 10.0;
-let targetCamDist = 10.0;
+let camDist = 11.0;
+let targetCamDist = 11.0;
 let isRightDragging = false;
 let lastMouseX = 0;
 let lastMouseY = 0;
@@ -1068,10 +1622,9 @@ window.addEventListener('mouseup', (e) => {
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  targetCamDist = Math.max(4.2, Math.min(24.0, targetCamDist + e.deltaY * 0.01));
+  targetCamDist = Math.max(4.5, Math.min(28.0, targetCamDist + e.deltaY * 0.01));
 }, { passive: false });
 
-// Touch Controls Fallback
 const joyBase = document.getElementById('joystick-base');
 const joyKnob = document.getElementById('joystick-knob');
 const jumpBtn = document.getElementById('jump-btn');
@@ -1095,6 +1648,7 @@ function updateJoystickFromTouch(clientX, clientY) {
 
 joyBase.addEventListener('touchstart', (e) => {
   e.preventDefault();
+  SoundFX.unlock();
   if (joyTouchId === null && e.changedTouches.length > 0) {
     const t = e.changedTouches[0];
     joyTouchId = t.identifier;
@@ -1124,9 +1678,13 @@ joyBase.addEventListener('touchcancel', resetJoystick);
 
 jumpBtn.addEventListener('touchstart', (e) => {
   e.preventDefault();
+  SoundFX.unlock();
   jumpBufferTime = performance.now();
 }, { passive: false });
-jumpBtn.addEventListener('click', () => { jumpBufferTime = performance.now(); });
+jumpBtn.addEventListener('click', () => {
+  SoundFX.unlock();
+  jumpBufferTime = performance.now();
+});
 
 let orbitTouchId = null;
 let prevTouchX = 0;
@@ -1153,7 +1711,7 @@ canvas.addEventListener('touchmove', (e) => {
       e.touches[0].clientX - e.touches[1].clientX,
       e.touches[0].clientY - e.touches[1].clientY
     );
-    targetCamDist = Math.max(4.2, Math.min(24.0, targetCamDist - (d - prevPinchDist) * 0.03));
+    targetCamDist = Math.max(4.5, Math.min(28.0, targetCamDist - (d - prevPinchDist) * 0.03));
     prevPinchDist = d;
     return;
   }
@@ -1185,7 +1743,7 @@ window.addEventListener('resize', () => {
 // ---------------------------------------------------------------------------
 // 7. MAIN SIMULATION & RENDER LOOP
 // ---------------------------------------------------------------------------
-const camLookTarget = new THREE.Vector3(0, 2, 8);
+const camLookTarget = new THREE.Vector3(0, 2, 10);
 let lastTime = performance.now();
 
 function animate(now) {
@@ -1194,12 +1752,69 @@ function animate(now) {
   lastTime = now;
   const elapsedSec = now / 1000;
 
-  // 1. Shatter Timer Auto-Respawn
+  // 1. Living World Nature Animations (Wind-sway trees, flowers, clouds, critters, NPCs)
+  for (const t of animatedTrees) {
+    t.canopy.rotation.z = Math.sin(elapsedSec * t.speed + t.phase) * 0.04;
+    t.canopy.rotation.x = Math.cos(elapsedSec * (t.speed * 0.8) + t.phase) * 0.025;
+  }
+  for (const f of animatedFlowers) {
+    f.group.rotation.z = Math.sin(elapsedSec * 2.4 + f.phase) * 0.12;
+  }
+  for (const cl of driftingClouds) {
+    cl.mesh.position.x = cl.baseX + Math.sin(elapsedSec * 0.09 * cl.speed + cl.phase) * 14;
+  }
+  for (const cr of flyingCritters) {
+    const ang = elapsedSec * cr.speed + cr.phase;
+    cr.group.position.set(
+      cr.cx + Math.cos(ang) * cr.radius,
+      cr.cz + Math.sin(elapsedSec * 3.1 + cr.phase) * 0.55,
+      cr.cy + Math.sin(ang) * cr.radius
+    );
+    cr.group.rotation.y = -ang + Math.PI / 2;
+    const flap = Math.sin(elapsedSec * 16 + cr.phase) * 0.55;
+    cr.wingL.rotation.z = flap;
+    cr.wingR.rotation.z = -flap;
+  }
+  for (const npc of npcFriends) {
+    npc.root.position.y = npc.baseY + Math.abs(Math.sin(elapsedSec * 2.2 + npc.phase)) * 0.08;
+    npc.waveArmPivot.rotation.z = -2.3 + Math.sin(elapsedSec * 5.0 + npc.phase) * 0.35;
+  }
+
+  // Update Particles & Floating Cash Popups
+  for (let i = fxParticles.length - 1; i >= 0; i--) {
+    const p = fxParticles[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      fxParticles.splice(i, 1);
+    } else {
+      p.vy -= 18 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += 6 * dt;
+      p.mesh.rotation.y += 6 * dt;
+      const sc = Math.max(0.05, p.life / p.maxLife);
+      p.mesh.scale.setScalar(sc);
+    }
+  }
+  for (let i = floatingSprites.length - 1; i >= 0; i--) {
+    const fs = floatingSprites[i];
+    fs.life -= dt;
+    if (fs.life <= 0) {
+      scene.remove(fs.sprite);
+      floatingSprites.splice(i, 1);
+    } else {
+      fs.sprite.position.y += 1.6 * dt;
+      fs.sprite.material.opacity = Math.max(0, fs.life / fs.maxLife);
+    }
+  }
+
+  // 2. Shatter Timer Auto-Respawn
   if (isShattered && now >= respawnAtTime) {
     respawnAtCheckpoint('Respawn di Checkpoint!');
   }
 
-  // Cleanup expired shatter debris
   for (let i = shatterPieces.length - 1; i >= 0; i--) {
     const p = shatterPieces[i];
     if (now >= p.expiresAt) {
@@ -1212,7 +1827,7 @@ function animate(now) {
     }
   }
 
-  // 2. Pulse Kill Bricks & Animate Moving Obstacles/Platforms
+  // 3. Pulse Kill Bricks & Animate Moving / Spinning Obstacles
   const killPulse = 0.55 + Math.sin(elapsedSec * 5.0) * 0.30;
   for (const kMat of killBricks) kMat.emissiveIntensity = killPulse;
 
@@ -1232,12 +1847,23 @@ function animate(now) {
     mo.mesh.position.set(nx, mo.basePos.y, mo.basePos.z);
   }
 
-  // 3. Tycoon Conveyor Belt Animation + Droppers + Collector + Pressure Plates
+  for (const sp of spinningObstacles) {
+    const angle = elapsedSec * sp.speed;
+    sp.mesh.rotation.y = angle;
+    sp.body.quaternion.setFromEuler(0, angle, 0);
+  }
+
+  // 4. Tycoon Conveyor + Animated Dropper Pistons + Collector Radar + Pressure Plates
   conveyorTex.offset.y -= dt * 1.45;
+  collectorRadar.rotation.y += dt * 2.2;
+
   for (const dr of activeDroppers) {
     dr.timer -= dt;
+    if (dr.pulse > 0) dr.pulse = Math.max(0, dr.pulse - dt * 4);
+    dr.piston.position.y = 2.45 - Math.sin(dr.pulse * Math.PI) * 0.25;
     if (dr.timer <= 0) {
       dr.timer = dr.interval;
+      dr.pulse = 1.0;
       spawnDroppedBlock(dr.x, dr.z, dr.color, dr.value);
     }
   }
@@ -1248,13 +1874,11 @@ function animate(now) {
     const by = blk.body.position.y;
     const bz = blk.body.position.z;
 
-    // Move along conveyor belt toward Collector (+X)
     if (bx >= CONVEYOR_MIN_X - 0.5 && bx <= CONVEYOR_MAX_X + 0.3 && Math.abs(bz - CONVEYOR_Z) < 1.5 && by < 1.4) {
-      blk.body.velocity.x = 3.8;
+      blk.body.velocity.x = 3.9;
       blk.body.velocity.z += (CONVEYOR_Z - bz) * 3.0 * dt;
     }
 
-    // Laser Upgrader Gate Check
     if (hasUpgraderGate && !blk.upgraded && bx >= UPGRADER_X) {
       blk.upgraded = true;
       blk.value *= tycoonMultiplier;
@@ -1263,10 +1887,14 @@ function animate(now) {
       blk.mesh.material.emissiveIntensity = 0.45;
     }
 
-    // Reached Collector Machine!
-    if (bx >= 38.6 && Math.abs(bz - CONVEYOR_Z) < 1.9) {
+    if (bx >= 39.6 && Math.abs(bz - CONVEYOR_Z) < 1.9) {
       cash += blk.value;
       updateCashUI();
+      SoundFX.cash();
+      const sp = createFloatingCashSprite(`+$${blk.value}`);
+      sp.position.set(40.2, 3.0, CONVEYOR_Z);
+      scene.add(sp);
+      floatingSprites.push({ sprite: sp, life: 0.9, maxLife: 0.9 });
       scene.remove(blk.mesh);
       world.removeBody(blk.body);
       droppedBlocks.splice(i, 1);
@@ -1277,16 +1905,17 @@ function animate(now) {
     blk.mesh.quaternion.copy(blk.body.quaternion);
   }
 
-  // Check Green Tycoon Pressure Plates
   if (!isShattered) {
     for (const pad of tycoonPads) {
       if (pad.bought) continue;
       const dist = Math.hypot(playerBody.position.x - pad.x, playerBody.position.z - pad.z);
-      if (dist < 1.55 && playerBody.position.y < 2.8) {
+      if (dist < 1.6 && playerBody.position.y < 2.8) {
         if (cash >= pad.cost) {
           cash -= pad.cost;
           updateCashUI();
           pad.bought = true;
+          SoundFX.buy();
+          spawnParticleBurst(new THREE.Vector3(pad.x, 1.0, pad.z), [0x4ade80, 0xfacc15, 0xffffff], 14, 8.5);
           scene.remove(pad.plateMesh);
           scene.remove(pad.sign);
           pad.onBuy();
@@ -1298,7 +1927,7 @@ function animate(now) {
     }
   }
 
-  // 4. Player Movement & Physics Step
+  // 5. Player Movement & Physics Step
   if (!isShattered) {
     const rayFrom = new CANNON.Vec3(playerBody.position.x, playerBody.position.y - 0.75, playerBody.position.z);
     const rayTo = new CANNON.Vec3(playerBody.position.x, playerBody.position.y - 1.38, playerBody.position.z);
@@ -1317,7 +1946,7 @@ function animate(now) {
       inputForward /= inputLen;
     }
 
-    const moveSpeed = 9.4;
+    const moveSpeed = 9.8;
     const fwdX = -Math.sin(camYaw);
     const fwdZ = -Math.cos(camYaw);
     const rightX = Math.cos(camYaw);
@@ -1331,14 +1960,17 @@ function animate(now) {
     playerBody.velocity.z += (wishVZ - playerBody.velocity.z) * Math.min(1, accel * dt);
 
     if ((now - jumpBufferTime) < 140 && isGrounded) {
-      playerBody.velocity.y = 12.8;
+      playerBody.velocity.y = 13.0;
       jumpBufferTime = -999;
       lastGroundedTime = 0;
+      SoundFX.jump();
+      spawnParticleBurst(new THREE.Vector3(playerBody.position.x, playerBody.position.y - 0.9, playerBody.position.z), [0xffffff, 0xe2e8f0], 5, 4.0);
     }
 
     world.step(1 / 60, dt, 3);
 
     if (playerBody.position.y < -12) {
+      SoundFX.shatter();
       respawnAtCheckpoint('JATUH!', 'Kembali ke Checkpoint terakhir', '#f87171');
     }
 
@@ -1367,6 +1999,7 @@ function animate(now) {
       avatar.rightArmPivot.rotation.x = -armSwing;
       avatar.leftLegPivot.rotation.x = -legSwing;
       avatar.rightLegPivot.rotation.x = legSwing;
+      if (horizSpeed > 3.2) SoundFX.step();
     } else {
       const damp = Math.min(1, 12 * dt);
       avatar.leftArmPivot.rotation.x *= (1 - damp);
@@ -1378,12 +2011,14 @@ function animate(now) {
     // Collectibles, Checkpoints & Victory Trophy
     for (const col of collectibles) {
       if (col.collected) continue;
-      col.mesh.rotation.y += dt * 2.4;
-      col.mesh.position.y = col.baseY + Math.sin(elapsedSec * 3.2 + col.mesh.position.x) * 0.22;
-      if (col.mesh.position.distanceTo(avatar.root.position) < 1.65) {
+      col.mesh.rotation.y += dt * 2.5;
+      col.mesh.position.y = col.baseY + Math.sin(elapsedSec * 3.2 + col.mesh.position.x) * 0.24;
+      if (col.mesh.position.distanceTo(avatar.root.position) < 1.75) {
         col.collected = true;
         col.mesh.visible = false;
         starsCollected += 1;
+        SoundFX.coin();
+        spawnParticleBurst(col.mesh.position, [0xfacc15, 0xfef08a, 0xffffff], 10, 7.0);
         starsText.textContent = `🪙 ${starsCollected}/${collectibles.length}`;
         updateLeaderboardUI(starsCollected, cash);
         showToast('+1 KOIN!', `Total Koin: ${starsCollected}/${collectibles.length}`, '#fde047');
@@ -1391,44 +2026,48 @@ function animate(now) {
     }
 
     for (const cp of checkpoints) {
+      cp.flag.rotation.y = Math.sin(elapsedSec * 4.5 + cp.num) * 0.14;
       const d = Math.hypot(avatar.root.position.x - cp.pos.x, avatar.root.position.z - cp.pos.z);
       const dy = Math.abs(avatar.root.position.y - cp.pos.y);
-      if (d < 2.4 && dy < 2.2 && (!cp.activated || activeCheckpoint !== cp.pos)) {
+      if (d < 2.5 && dy < 2.4 && (!cp.activated || activeCheckpoint !== cp.pos)) {
         cp.activated = true;
         cp.flagMat.color.setHex(0x22c55e);
         cp.flagMat.emissive.setHex(0x16a34a);
         if (activeCheckpoint.distanceTo(cp.pos) > 0.5) {
           activeCheckpoint = cp.pos.clone();
           currentStageNum = Math.max(currentStageNum, cp.num);
+          SoundFX.checkpoint();
+          spawnParticleBurst(cp.pos, [0x4ade80, 0xfacc15, 0xffffff], 12, 7.5);
           updateLeaderboardUI(starsCollected, cash);
-          showToast('STAGE CLEARED!', `Checkpoint ${cp.num} Tersimpan`, '#4ade80');
+          showToast('STAGE CLEARED!', `Checkpoint ${cp.num}/7 Tersimpan`, '#4ade80');
         }
       }
     }
 
     if (trophyZone) {
       trophyGroup.rotation.y += dt * 1.6;
-      if (!trophyZone.reached && avatar.root.position.distanceTo(trophyZone.pos) < 2.4) {
+      if (!trophyZone.reached && avatar.root.position.distanceTo(trophyZone.pos) < 2.5) {
         trophyZone.reached = true;
-        currentStageNum = 5;
+        currentStageNum = 8;
+        SoundFX.victory();
+        spawnParticleBurst(trophyZone.pos, [0xfacc15, 0xf43f5e, 0x38bdf8, 0x4ade80], 24, 11.0);
         updateLeaderboardUI(starsCollected, cash);
-        showToast('STAGE CLEARED!', 'Semua Rintangan Obby Ditaklukkan!', '#fde047');
+        showToast('STAGE CLEARED!', 'Semua 7 Tahap Obby Ditaklukkan!', '#fde047');
         if (window.AndroidBridge && typeof window.AndroidBridge.onGoalReached === 'function') {
           window.AndroidBridge.onGoalReached(starsCollected);
         }
       }
     }
   } else {
-    // Still step physics during shatter so character fragments bounce realistically!
     world.step(1 / 60, dt, 3);
   }
 
-  // 5. Dynamic Real-Time Shadow Frustum Tracking Player for Sharp Shadows Everywhere
-  dirLight.position.set(avatar.root.position.x + 22, avatar.root.position.y + 38, avatar.root.position.z + 18);
+  // 6. Dynamic Real-Time Shadow Frustum Tracking Player
+  dirLight.position.set(avatar.root.position.x + 24, avatar.root.position.y + 42, avatar.root.position.z + 20);
   dirLight.target.position.set(avatar.root.position.x, avatar.root.position.y, avatar.root.position.z);
   dirLight.target.updateMatrixWorld();
 
-  // 6. Smooth Third-Person Orbit Camera Behind Character
+  // 7. Smooth Third-Person Orbit Camera Behind Character
   camDist += (targetCamDist - camDist) * Math.min(1, 12 * dt);
   const desiredFocus = new THREE.Vector3(
     avatar.root.position.x,

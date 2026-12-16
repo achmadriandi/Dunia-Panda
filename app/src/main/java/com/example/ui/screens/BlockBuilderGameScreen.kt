@@ -27,6 +27,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -60,16 +62,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.audio.GameSoundEffects
 import com.example.data.GameZone
 import com.example.data.OutfitColor
 import com.example.data.PandaAccessory
 import com.example.data.PandaSticker
 import com.example.ui.components.Camera3D
 import com.example.ui.components.CelebrationOverlay
+import com.example.ui.components.TreeKind3D
 import com.example.ui.components.VirtualAnalogJoystick
+import com.example.ui.components.drawButterfly3D
 import com.example.ui.components.drawFloatingStar3D
+import com.example.ui.components.drawFlowerPatch3D
 import com.example.ui.components.drawPrism3D
 import com.example.ui.components.drawRobloxCharacter3D
+import com.example.ui.components.drawTree3D
 import com.example.ui.theme.BambooGreen
 import com.example.ui.theme.BloxBlue
 import com.example.ui.theme.ElectricCyan
@@ -215,6 +222,7 @@ fun BlockBuilderGameScreen(
                     vz = 8.4f
                     grounded = false
                     jumpQueued = false
+                    GameSoundEffects.playJump()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else {
                     jumpQueued = false
@@ -231,7 +239,9 @@ fun BlockBuilderGameScreen(
                     if (surfaceKind == SandboxBlock3D.BOUNCE) {
                         vz = 11.4f
                         grounded = false
+                        GameSoundEffects.playBounce()
                     } else if (surfaceKind == SandboxBlock3D.LAVA) {
+                        GameSoundEffects.playHit()
                         px = 0.5f; py = 6.5f; pz = topZAt(0.5f, 6.5f).first + 0.2f; vz = 0f
                     }
                 } else {
@@ -246,9 +256,11 @@ fun BlockBuilderGameScreen(
                 val col = columns[idx]
                 if (col.kind == SandboxBlock3D.COIN && !collectedCoins.contains(idx)) {
                     collectedCoins.add(idx)
+                    GameSoundEffects.playCoin()
                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 } else if (col.kind == SandboxBlock3D.GOAL && abs(pz - (col.height - 1).coerceAtLeast(0)) < 1.3f) {
                     isCompleted = true
+                    GameSoundEffects.playVictory()
                     if (!rewardSent) {
                         rewardSent = true
                         onGameCompleted(
@@ -317,6 +329,7 @@ fun BlockBuilderGameScreen(
                                         VoxelColumn(height = nextH, kind = selectedBrush)
                                     }
                                 }
+                                GameSoundEffects.playTap()
                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         }
@@ -333,16 +346,41 @@ fun BlockBuilderGameScreen(
                 scale = scale
             )
 
-            // 1. 7x7 Baseplate Floor
-            for (gy in 0 until GRID_N) {
-                for (gx in 0 until GRID_N) {
-                    val col = if ((gx + gy) % 2 == 0) Color(0xFF94A3B8) else Color(0xFFCBD5E1)
-                    drawPrism3D(cam, gx.toFloat(), gy.toFloat(), -0.35f, 1f, 1f, 0.35f, col, hasStuds = !isPlayMode)
+            // 1. 7x7 Baseplate Floor with green lawn border
+            for (gy in -1..GRID_N) {
+                for (gx in -1..GRID_N) {
+                    val isGrass = gx == -1 || gx == GRID_N || gy == -1 || gy == GRID_N
+                    val col = when {
+                        isGrass && (gx + gy) % 2 == 0 -> Color(0xFF4ADE80)
+                        isGrass -> Color(0xFF22C55E)
+                        (gx + gy) % 2 == 0 -> Color(0xFF94A3B8)
+                        else -> Color(0xFFCBD5E1)
+                    }
+                    drawPrism3D(cam, gx.toFloat(), gy.toFloat(), -0.35f, 1f, 1f, 0.35f, col, hasStuds = !isPlayMode || isGrass)
                 }
             }
 
-            // 2. Depth-sorted Voxel Columns + 3D Poko Avatar
+            // 2. Depth-sorted Voxel Columns, Perimeter Trees/Butterflies & 3D Poko Avatar
             val renderItems = mutableListOf<Pair<Float, DrawScope.() -> Unit>>()
+            listOf(
+                Triple(-0.6f, -0.6f, TreeKind3D.OAK),
+                Triple(7.5f, -0.6f, TreeKind3D.SAKURA),
+                Triple(-0.6f, 7.5f, TreeKind3D.PINE),
+                Triple(7.5f, 7.5f, TreeKind3D.BAMBOO)
+            ).forEach { (tx, ty, kind) ->
+                renderItems.add((tx + ty) to { drawTree3D(cam, tx, ty, 0f, animTime, kind, 0.85f) })
+            }
+            listOf(
+                Triple(3.5f, -0.5f, Color(0xFFF43F5E)),
+                Triple(-0.5f, 3.5f, Color(0xFFFACC15)),
+                Triple(7.5f, 3.5f, Color(0xFFA855F7))
+            ).forEach { (fx, fy, fcol) ->
+                renderItems.add((fx + fy) to { drawFlowerPatch3D(cam, fx, fy, 0f, animTime, fcol) })
+            }
+            renderItems.add(16f to {
+                drawButterfly3D(cam, 1.2f, 1.2f, 2.5f, 1.8f, 1.2f, animTime, Color(0xFFF472B6))
+                drawButterfly3D(cam, 5.8f, 5.5f, 2.8f, 1.6f, -1.0f, animTime, Color(0xFF38BDF8))
+            })
             for (gy in 0 until GRID_N) {
                 for (gx in 0 until GRID_N) {
                     val idx = gy * GRID_N + gx
@@ -435,27 +473,46 @@ fun BlockBuilderGameScreen(
                     }
                 }
 
-                Button(
-                    onClick = { if (isPlayMode) isPlayMode = false else enterPlayMode() },
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isPlayMode) BloxBlue else BambooGreen
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("sandbox_toggle_mode_btn")
-                ) {
-                    Icon(
-                        imageVector = if (isPlayMode) Icons.Rounded.Build else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isPlayMode) "Kembali Edit 3D" else "MAINKAN 3D!",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = Color.White, shadowElevation = 3.dp) {
+                        IconButton(
+                            onClick = { GameSoundEffects.toggleMute() },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("sandbox_sound_button")
+                        ) {
+                            Icon(
+                                if (GameSoundEffects.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "Suara"
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            GameSoundEffects.playTap()
+                            if (isPlayMode) isPlayMode = false else enterPlayMode()
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isPlayMode) BloxBlue else BambooGreen
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("sandbox_toggle_mode_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlayMode) Icons.Rounded.Build else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isPlayMode) "Kembali Edit 3D" else "MAINKAN 3D!",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
                 }
             }
 
@@ -465,6 +522,7 @@ fun BlockBuilderGameScreen(
                         FilterChip(
                             selected = false,
                             onClick = {
+                                GameSoundEffects.playTap()
                                 columns.clear()
                                 columns.addAll(createPreset3D(idx))
                             },

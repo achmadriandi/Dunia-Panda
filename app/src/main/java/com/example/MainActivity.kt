@@ -226,9 +226,8 @@ fun DuniaPandaApp(currentUserId: String) {
                             onOpenWardrobe = { navController.navigate(ROUTE_WARDROBE) },
                             onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                             onSelectAccessory = { viewModel.unlockOrEquipAccessory(it) },
-                            onUpdateAppearance = { style, color ->
-                                viewModel.updateAvatarAppearance(style, color)
-                            }
+                            onSelectOutfitColor = { viewModel.buyOrEquipOutfitColor(it) },
+                            onSelectAvatarStyle = { viewModel.updateAvatarStyle(it) }
                         )
                     }
 
@@ -236,9 +235,8 @@ fun DuniaPandaApp(currentUserId: String) {
                         WardrobeAndStickersScreen(
                             progress = progress,
                             onSelectAccessory = { viewModel.unlockOrEquipAccessory(it) },
-                            onUpdateAppearance = { style, color ->
-                                viewModel.updateAvatarAppearance(style, color)
-                            },
+                            onSelectOutfitColor = { viewModel.buyOrEquipOutfitColor(it) },
+                            onSelectAvatarStyle = { viewModel.updateAvatarStyle(it) },
                             onBack = { navController.popBackStack() }
                         )
                     }
